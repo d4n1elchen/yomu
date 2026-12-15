@@ -141,7 +141,7 @@ export async function* askAboutSentence(
   // card must not leave the drain waiting on a question nobody is asking.
   const release = beginInteractive();
   try {
-    yield* getLlmProvider().stream({ messages, signal: input.signal });
+    yield* getLlmProvider('qa').stream({ messages, signal: input.signal });
   } finally {
     release();
   }

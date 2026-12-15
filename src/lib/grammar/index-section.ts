@@ -259,7 +259,7 @@ export async function indexSectionGrammar(
 
   // Batched LLM disambiguation for polysemous spans (10 spans per LLM request).
   if (polysemous.length > 0) {
-    const llm = provider ?? getLlmProvider();
+    const llm = provider ?? getLlmProvider('resolve');
     for (let i = 0; i < polysemous.length; i += POLYSEMOUS_BATCH_SIZE) {
       await yieldToInteractive();
       const batch = polysemous.slice(i, i + POLYSEMOUS_BATCH_SIZE);

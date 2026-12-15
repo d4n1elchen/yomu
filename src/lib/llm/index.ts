@@ -12,7 +12,30 @@ export { collect } from './types.ts';
 export const DEFAULT_MODELS = ['glm-5.3-flash:cloud', 'qwen3.8:27b'];
 
 /**
- * `YOMU_LLM_MODELS`, comma-separated, or the default list.
+ * Distinct LLM workloads in Yomu, allowing optional per-task model routing via
+ * `YOMU_LLM_MODELS_<TASK>` while defaulting cleanly to `YOMU_LLM_MODELS`:
+ * - `qa`: interactive reader Q&A, new grammar synthesis, live sentence grammar cards
+ * - `translate`: background JMdict / つつじ Chinese gloss translation
+ * - `resolve`: background homograph & section-wide polysemous grammar disambiguation
+ */
+export type LlmTask = 'qa' | 'translate' | 'resolve';
+
+const TASK_ENV_KEYS: Record<LlmTask, string> = {
+  qa: 'YOMU_LLM_MODELS_QA',
+  translate: 'YOMU_LLM_MODELS_TRANSLATE',
+  resolve: 'YOMU_LLM_MODELS_RESOLVE',
+};
+
+function parseModelList(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((model) => model.trim())
+    .filter(Boolean);
+}
+
+/**
+ * `YOMU_LLM_MODELS_<TASK>` (when `task` is given and set), falling back to
+ * `YOMU_LLM_MODELS`, comma-separated, or `DEFAULT_MODELS`.
  *
  * The old single `YOMU_LLM_MODEL` is ignored rather than honoured: every
  * `.env.local` copied from the example pinned it to qwen3.8:27b, and honouring
@@ -21,11 +44,13 @@ export const DEFAULT_MODELS = ['glm-5.3-flash:cloud', 'qwen3.8:27b'];
  */
 export function configuredModels(
   env: Record<string, string | undefined> = process.env,
+  task?: LlmTask,
 ): string[] {
-  const listed = (env.YOMU_LLM_MODELS ?? '')
-    .split(',')
-    .map((model) => model.trim())
-    .filter(Boolean);
+  if (task) {
+    const taskSpecific = parseModelList(env[TASK_ENV_KEYS[task]]);
+    if (taskSpecific.length > 0) return taskSpecific;
+  }
+  const listed = parseModelList(env.YOMU_LLM_MODELS);
   return listed.length > 0 ? listed : DEFAULT_MODELS;
 }
 
@@ -36,9 +61,9 @@ let warnedLegacy = false;
  * goes through this interface, and no key or host ever reaches the client --
  * only server code calls it.
  */
-export function getLlmProvider(): LlmProvider {
+export function getLlmProvider(task?: LlmTask): LlmProvider {
   const provider = process.env.YOMU_LLM_PROVIDER ?? 'ollama';
-  const models = configuredModels();
+  const models = configuredModels(process.env, task);
   if (process.env.YOMU_LLM_MODEL && !warnedLegacy) {
     warnedLegacy = true;
     console.warn(

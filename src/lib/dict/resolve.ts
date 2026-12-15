@@ -229,7 +229,7 @@ export async function resolveSectionAmbiguity(
     }
 
     await yieldToInteractive();
-    llm ??= provider ?? getLlmProvider();
+    llm ??= provider ?? getLlmProvider('resolve');
     let outcome: Awaited<ReturnType<typeof resolveOne>>;
     try {
       outcome = await resolveOne(llm, context);
@@ -418,7 +418,7 @@ export async function resolvePendingTokensBatch(
   }
 
   await yieldToInteractive();
-  const llm = provider ?? getLlmProvider();
+  const llm = provider ?? getLlmProvider('resolve');
   const prompt = askList
     .map((item) => {
       const opts = item.candidates

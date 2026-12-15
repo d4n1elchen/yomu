@@ -125,7 +125,7 @@ export async function glossGrammarPoints(options?: {
   limit?: number;
   onBatch?: (progress: GlossProgress) => void;
 }): Promise<GlossProgress> {
-  const provider = options?.provider ?? getLlmProvider();
+  const provider = options?.provider ?? getLlmProvider('translate');
   const budget = options?.limit ?? Number.POSITIVE_INFINITY;
 
   const progress: GlossProgress = { glossed: 0, failed: 0 };

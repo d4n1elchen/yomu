@@ -78,7 +78,7 @@ if (resolve) {
     .all();
   process.stdout.write(`${pending.length} ambiguous lexemes to consider\n`);
 
-  const llm = getLlmProvider();
+  const llm = getLlmProvider('resolve');
   let asked = 0;
   for (const lexeme of pending) {
     // Any section the word occurs in; its sentences go first in the context.

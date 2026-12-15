@@ -468,7 +468,7 @@ export async function proposeGrammarSynthesis(options: {
     };
   }
 
-  const provider = options.provider ?? getLlmProvider();
+  const provider = options.provider ?? getLlmProvider('qa');
   const done = beginInteractive();
   let rawReply: string;
   try {

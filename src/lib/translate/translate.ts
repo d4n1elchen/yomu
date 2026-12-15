@@ -232,7 +232,7 @@ export async function translatePending(
   options: { provider?: LlmProvider; limit?: number } = {},
 ): Promise<{ reached: boolean; translated: number; exhausted: boolean }> {
   const limit = options.limit ?? Number.MAX_SAFE_INTEGER;
-  const llm = options.provider ?? getLlmProvider();
+  const llm = options.provider ?? getLlmProvider('translate');
   const pending = pendingEntries(limit, (id) => isEntryRejected(llm, id));
   if (pending.length === 0) {
     return { reached: true, translated: 0, exhausted: true };
@@ -291,7 +291,7 @@ export function pendingTranslationCount(): number {
 /** How many linked entries still have an untranslated sense and have not been
  *  rejected by every configured model in this process. */
 export function activePendingTranslationCount(provider?: LlmProvider): number {
-  const llm = provider ?? getLlmProvider();
+  const llm = provider ?? getLlmProvider('translate');
   return db
     .selectDistinct({ entryId: lexemes.dictEntryId })
     .from(lexemes)

@@ -123,7 +123,7 @@ export async function grammarInSentence(
 
   const userHits = await matchUserPoints(sentence.text, grammar);
 
-  const provider = getLlmProvider();
+  const provider = getLlmProvider('qa');
   // Any model on the list will do for a cached answer, best first: an answer
   // the fallback gave while the cloud was down is still this sentence's answer,
   // and the cards stay put. 重新分析 asks the first model again.

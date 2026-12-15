@@ -99,6 +99,21 @@ test('the model list comes from YOMU_LLM_MODELS, and the old variable is not rea
   assert.deepEqual(configuredModels({ YOMU_LLM_MODEL: 'qwen3.8:27b' }), DEFAULT_MODELS);
 });
 
+test('per-task model lists override YOMU_LLM_MODELS and fall back cleanly when blank', () => {
+  const env = {
+    YOMU_LLM_MODELS: 'glm-5.3-flash:cloud,qwen3.8:27b',
+    YOMU_LLM_MODELS_QA: 'glm-5.4:cloud, g4:31b ',
+    YOMU_LLM_MODELS_TRANSLATE: 'qwen3.8:27b',
+    YOMU_LLM_MODELS_RESOLVE: '   ',
+  };
+  assert.deepEqual(configuredModels(env, 'qa'), ['glm-5.4:cloud', 'g4:31b']);
+  assert.deepEqual(configuredModels(env, 'translate'), ['qwen3.8:27b']);
+  assert.deepEqual(configuredModels(env, 'resolve'), [
+    'glm-5.3-flash:cloud',
+    'qwen3.8:27b',
+  ]);
+});
+
 const structured = (provider: LlmProvider) =>
   collect(
     provider.stream({

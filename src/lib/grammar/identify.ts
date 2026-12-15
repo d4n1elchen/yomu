@@ -124,7 +124,7 @@ export async function identifyGrammar(options: IdentifyOptions): Promise<Identif
 
   if (spans.length === 0) return NOTHING;
 
-  const provider = options.provider ?? getLlmProvider();
+  const provider = options.provider ?? getLlmProvider('qa');
   const done = beginInteractive();
   let reply: string;
   try {
