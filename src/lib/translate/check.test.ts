@@ -49,6 +49,7 @@ test('English left behind is refused; capitals and transliterations are not', ()
 
 test('a part-of-speech label the English never had is stripped', () => {
   assert.equal(stripAddedLabel('（助詞）在；於', 'at; in'), '在；於');
+  assert.equal(stripAddedLabel('（五段自動詞）聲音模糊不清', 'to become muffled'), '聲音模糊不清');
   assert.equal(stripAddedLabel('（形容動詞、接尾詞）不；沒有', 'not'), '不；沒有');
   assert.equal(stripAddedLabel('（n,vs,vt,n-suf,adj-no）專用', 'exclusive use'), '專用');
   assert.match(glossProblem('（助詞）在；於', 'at; in') ?? '', /詞性標籤/);

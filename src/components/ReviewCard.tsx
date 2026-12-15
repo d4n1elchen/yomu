@@ -8,6 +8,7 @@ import {
   graduateReviewVocab,
 } from '../app/review/actions.ts';
 import type { ReviewQuestion } from '../lib/review/quiz.ts';
+import { alignFurigana } from '../lib/text/furigana.ts';
 
 const SKIP_CHOICE_ID = '__skip__';
 
@@ -120,14 +121,21 @@ export function ReviewCard({
       <p className="review-sentence" lang="ja">
         {sentence.slice(0, charStart)}
         <mark>
-          {question.kind === 'vocab' && answered && question.reading !== targetSurface ? (
-            <ruby>
-              {targetSurface}
-              <rt>{question.reading}</rt>
-            </ruby>
-          ) : (
-            targetSurface
-          )}
+          {question.kind === 'vocab' && answered && question.askReading
+            ? alignFurigana(
+                targetSurface,
+                question.surfaceReading ?? question.reading,
+              ).map((seg, idx) =>
+                seg.ruby ? (
+                  <ruby key={idx}>
+                    {seg.text}
+                    <rt>{seg.ruby}</rt>
+                  </ruby>
+                ) : (
+                  seg.text
+                ),
+              )
+            : targetSurface}
         </mark>
         {sentence.slice(charEnd)}
       </p>
@@ -143,7 +151,8 @@ export function ReviewCard({
       <p className="review-prompt">
         {question.kind === 'vocab' ? (
           <>
-            句中標記的「<span lang="ja">{targetSurface}</span>」讀音與意思是什麼？
+            句中標記的「<span lang="ja">{targetSurface}</span>」
+            {question.askReading ? '讀音與意思是什麼？' : '意思是什麼？'}
           </>
         ) : (
           <>
@@ -171,13 +180,17 @@ export function ReviewCard({
                 onClick={() => void submitChoice(choice.id)}
               >
                 {'reading' in choice ? (
-                  <>
-                    <span className="choice-reading" lang="ja">
-                      {choice.reading}
-                    </span>
-                    <span className="choice-sep"> · </span>
+                  question.kind === 'vocab' && question.askReading ? (
+                    <>
+                      <span className="choice-reading" lang="ja">
+                        {choice.reading}
+                      </span>
+                      <span className="choice-sep"> · </span>
+                      <span>{choice.meaning}</span>
+                    </>
+                  ) : (
                     <span>{choice.meaning}</span>
-                  </>
+                  )
                 ) : (
                   choice.text
                 )}
@@ -216,9 +229,11 @@ export function ReviewCard({
             <div className="review-reveal">
               <p className="review-reveal-head">
                 <strong lang="ja">{question.lemma}</strong>
-                <span className="review-reveal-reading" lang="ja">
-                  （{question.reading}）
-                </span>
+                {question.lemma !== question.reading ? (
+                  <span className="review-reveal-reading" lang="ja">
+                    （{question.reading}）
+                  </span>
+                ) : null}
                 <span className="review-reveal-pos">{question.pos}</span>
               </p>
               <p className="review-reveal-senses">{question.senses.join('；')}</p>

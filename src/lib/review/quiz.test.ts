@@ -158,7 +158,79 @@ test('builds mixed vocab + grammar review round and avoids unread spoiler chapte
   assert.equal(round.length, 2);
   const vocabQ = round.find((q) => q.kind === 'vocab')!;
   assert.equal(vocabQ.sentenceId, 's-read', 'selected spoiler chapter instead of read chapter');
+  assert.equal(vocabQ.askReading, true);
+  assert.equal(vocabQ.surfaceReading, 'とまどっ');
   assert.equal(vocabQ.choices.length, 4);
+});
+
+test('kana-only words test meaning only, strip leading POS labels, and exclude auxiliary distractors', () => {
+  db.insert(sentences)
+    .values({
+      id: 's-kana',
+      sectionId: 'sec-read',
+      orderIndex: 2000,
+      text: '耳に届く音も、水の中に居るようにくぐもっている。',
+    })
+    .run();
+  db.insert(dictEntries)
+    .values([
+      { id: 'e-kana', common: true, headword: 'くぐもる', reading: 'くぐもる' },
+      { id: 'e-aux', common: true, headword: 'られる', reading: 'られる' },
+    ])
+    .run();
+  db.insert(dictSenses)
+    .values([
+      {
+        id: 'e-kana:0',
+        entryId: 'e-kana',
+        orderIndex: 0,
+        pos: 'v5r,vi',
+        glossEn: 'to become muffled',
+        glossZh: '（五段自動詞）聲音模糊不清；含糊不清',
+      },
+      {
+        id: 'e-aux:0',
+        entryId: 'e-aux',
+        orderIndex: 0,
+        pos: 'aux-v',
+        glossEn: 'indicates passive voice',
+        glossZh: '表示被動語態（含「受害被動」）',
+      },
+    ])
+    .run();
+  db.insert(lexemes)
+    .values([
+      { id: 'l-kana', dictionary: 'sudachi', lemma: 'くぐもる', reading: 'クグモル', pos: '動詞', dictEntryId: 'e-kana' },
+      { id: 'l-aux', dictionary: 'sudachi', lemma: 'られる', reading: 'ラレル', pos: '動詞', posDetail: '非自立可能', dictEntryId: 'e-aux' },
+    ])
+    .run();
+  db.insert(tokens)
+    .values({
+      id: 't-kana',
+      sentenceId: 's-kana',
+      lexemeId: 'l-kana',
+      orderIndex: 0,
+      charStart: 16,
+      charEnd: 20,
+      surface: 'くぐもっ',
+      reading: 'クグモッ',
+      features: '{}',
+      dictEntryId: 'e-kana',
+    })
+    .run();
+
+  setVocabStatus('l-kana', 'learning');
+  const round = buildReviewRound(NOW, 10);
+  const kanaQ = round.find((q) => q.kind === 'vocab' && q.lexemeId === 'l-kana');
+  assert.ok(kanaQ && kanaQ.kind === 'vocab');
+  assert.equal(kanaQ.askReading, false);
+  const rightChoice = kanaQ.choices.find((c) => c.id === 'l-kana')!;
+  assert.equal(rightChoice.meaning, '聲音模糊不清；含糊不清');
+  assert.equal(
+    kanaQ.choices.some((c) => c.reading === 'られる' || c.meaning.includes('被動語態')),
+    false,
+    'auxiliary verb られる leaked into content verb distractors',
+  );
 });
 
 test('skipping schedules retry in 10m and reaching TOP_BOX auto-graduates word to known', () => {

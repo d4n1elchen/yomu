@@ -68,7 +68,7 @@ const MAINLAND: Array<[string, string]> = [
  * them wrong: ない came back as （形容動詞、接尾詞）.
  */
 const LEADING_LABEL =
-  /^（(?:[a-z0-9-]+(?:[,，、][a-z0-9-]+)*|(?:[名動形副助連代感接量數自他前後綴頭尾體詞態語言容]+[、，,]?)+)）\s*/u;
+  /^（(?:[a-z0-9-]+(?:[,，、][a-z0-9-]+)*|(?:[名動形副助連代感接量數自他前後綴頭尾體詞態語言容五一上下段サカ變行不規則]+[、，,]?)+)）\s*/u;
 
 /**
  * Drops a part-of-speech label the model put in front of the gloss, when the

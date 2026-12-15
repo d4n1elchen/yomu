@@ -14,7 +14,7 @@
  *    automatic graduation at `TOP_BOX`.
  */
 
-import { and, asc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { db } from '../../db/client.ts';
 import {
   dictEntries,
@@ -30,10 +30,12 @@ import {
   works,
 } from '../../db/schema.ts';
 import { lookupFalseFriend } from '../dict/false-friends.ts';
+import { posAgrees } from '../dict/pos.ts';
 import { sameMeaning } from '../dictionary.ts';
 import { answerGrammarQuestion, dueGrammarCount } from '../grammar/quiz.ts';
-import { toHiragana } from '../text/kana.ts';
+import { containsKanji, toHiragana } from '../text/kana.ts';
 import { posLabel } from '../text/pos.ts';
+import { stripAddedLabel } from '../translate/check.ts';
 import { groupMembers, setVocabStatus } from '../vocab.ts';
 import { grade, isDue, TOP_BOX } from './schedule.ts';
 
@@ -53,6 +55,10 @@ export interface VocabReviewQuestion {
   lexemeId: string;
   lemma: string;
   reading: string;
+  /** Token-level reading for the inflected surface (e.g. とまどっ for 戸惑っ). */
+  surfaceReading: string | null;
+  /** True only when the highlighted surface contains kanji; kana-only words test meaning only. */
+  askReading: boolean;
   pos: string;
   surface: string;
   sentence: string;
@@ -151,21 +157,25 @@ function leadMeaningForEntry(entryId: string | null): {
   meaning: string | null;
   allSenses: string[];
   enHead: string;
+  posTags: string[];
 } {
-  if (!entryId) return { meaning: null, allSenses: [], enHead: '' };
+  if (!entryId) return { meaning: null, allSenses: [], enHead: '', posTags: [] };
   const rows = db
-    .select({ zh: dictSenses.glossZh, en: dictSenses.glossEn })
+    .select({ zh: dictSenses.glossZh, en: dictSenses.glossEn, pos: dictSenses.pos })
     .from(dictSenses)
     .where(eq(dictSenses.entryId, entryId))
     .orderBy(asc(dictSenses.orderIndex))
     .limit(4)
     .all();
-  if (rows.length === 0) return { meaning: null, allSenses: [], enHead: '' };
-  const allSenses = rows.map((r) => r.zh ?? r.en);
+  if (rows.length === 0) {
+    return { meaning: null, allSenses: [], enHead: '', posTags: [] };
+  }
+  const allSenses = rows.map((r) => (r.zh ? stripAddedLabel(r.zh, r.en) : r.en));
   return {
-    meaning: rows[0]!.zh ?? rows[0]!.en,
+    meaning: allSenses[0]!,
     allSenses,
     enHead: sameMeaning(rows[0]!.en),
+    posTags: rows[0]!.pos.split(',').filter(Boolean),
   };
 }
 
@@ -181,6 +191,7 @@ function pickVocabOccurrence(
   daySeed: number,
 ): {
   surface: string;
+  reading: string | null;
   charStart: number;
   charEnd: number;
   sentenceId: string;
@@ -193,6 +204,7 @@ function pickVocabOccurrence(
   const rows = db
     .select({
       surface: tokens.surface,
+      reading: tokens.reading,
       charStart: tokens.charStart,
       charEnd: tokens.charEnd,
       sentenceId: sentences.id,
@@ -251,6 +263,8 @@ export function buildVocabQuestion(
       lemma: lexemes.lemma,
       reading: lexemes.reading,
       pos: lexemes.pos,
+      posDetail: lexemes.posDetail,
+      conjugationType: lexemes.conjugationType,
       dictEntryId: lexemes.dictEntryId,
     })
     .from(lexemes)
@@ -284,10 +298,15 @@ export function buildVocabQuestion(
   if (!occ) return null;
 
   const targetReading = toHiragana(lex.reading || entryRow?.reading || lex.lemma);
+  const surfaceReading = occ.reading ? toHiragana(occ.reading) : null;
+  const askReading = containsKanji(occ.surface);
   const random = seeded(`vocab:${lexemeId}:${day}`);
+  const isAuxiliaryGloss = (gloss: string, tags: string[]) =>
+    tags.some((t) => t === 'prt' || t.startsWith('aux')) ||
+    /^表示.*(?:語態|句型|尊敬|謙讓)/u.test(gloss);
 
-  // Gather distractor candidates of the same POS from the user's corpus first,
-  // then fall back to general JMdict entries so 4 choices are always available.
+  // Gather content-word distractor candidates of the same POS from the user's
+  // corpus first, excluding non-independent helper verbs/suffixes like られる.
   const corpusDistractors = db
     .select({
       id: lexemes.id,
@@ -299,6 +318,19 @@ export function buildVocabQuestion(
       and(
         eq(lexemes.pos, lex.pos),
         sql`${lexemes.dictEntryId} is not null`,
+        sql`coalesce(${lexemes.posDetail}, '') not like '%非自立%'`,
+        sql`coalesce(${lexemes.posDetail}, '') not like '%接尾%'`,
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(tokens)
+            .where(
+              and(
+                eq(tokens.lexemeId, lexemes.id),
+                sql`(${tokens.isContent} is null or ${tokens.isContent} = 1)`,
+              ),
+            ),
+        ),
         lex.dictEntryId ? ne(lexemes.dictEntryId, lex.dictEntryId) : ne(lexemes.id, lex.id),
       ),
     )
@@ -311,7 +343,7 @@ export function buildVocabQuestion(
   for (const cand of shuffled(corpusDistractors, random)) {
     if (distractors.length >= CHOICES - 1) break;
     const info = leadMeaningForEntry(cand.dictEntryId);
-    if (!info.meaning) continue;
+    if (!info.meaning || isAuxiliaryGloss(info.meaning, info.posTags)) continue;
     if (usedMeanings.has(info.meaning) || (info.enHead && usedMeanings.has(info.enHead))) {
       continue;
     }
@@ -338,23 +370,35 @@ export function buildVocabQuestion(
           lex.dictEntryId ? ne(dictEntries.id, lex.dictEntryId) : undefined,
         ),
       )
-      .limit(80)
+      .limit(160)
       .all();
 
-    for (const cand of shuffled(extraEntries, random)) {
+    const analyzerPos = {
+      pos: lex.pos,
+      posDetail: lex.posDetail,
+      conjugationType: lex.conjugationType,
+    };
+
+    for (const requireSamePos of [true, false]) {
       if (distractors.length >= CHOICES - 1) break;
-      const info = leadMeaningForEntry(cand.id);
-      if (!info.meaning) continue;
-      if (usedMeanings.has(info.meaning) || (info.enHead && usedMeanings.has(info.enHead))) {
-        continue;
+      for (const cand of shuffled(extraEntries, random)) {
+        if (distractors.length >= CHOICES - 1) break;
+        const info = leadMeaningForEntry(cand.id);
+        if (!info.meaning || isAuxiliaryGloss(info.meaning, info.posTags)) continue;
+        if (requireSamePos && info.posTags.length > 0 && !posAgrees(analyzerPos, info.posTags)) {
+          continue;
+        }
+        if (usedMeanings.has(info.meaning) || (info.enHead && usedMeanings.has(info.enHead))) {
+          continue;
+        }
+        usedMeanings.add(info.meaning);
+        if (info.enHead) usedMeanings.add(info.enHead);
+        distractors.push({
+          id: `dict:${cand.id}`,
+          reading: toHiragana(cand.reading),
+          meaning: info.meaning,
+        });
       }
-      usedMeanings.add(info.meaning);
-      if (info.enHead) usedMeanings.add(info.enHead);
-      distractors.push({
-        id: `dict:${cand.id}`,
-        reading: toHiragana(cand.reading),
-        meaning: info.meaning,
-      });
     }
   }
 
@@ -379,6 +423,8 @@ export function buildVocabQuestion(
       lexemeId,
       lemma: lex.lemma,
       reading: targetReading,
+      surfaceReading,
+      askReading,
       pos: posLabel(lex.pos),
       surface: occ.surface,
       sentence: occ.sentenceText,
