@@ -3,7 +3,8 @@ import { eq, sql } from 'drizzle-orm';
 import { db } from '../../db/client.ts';
 import { lexemes, sections, sentences, tokens, works } from '../../db/schema.ts';
 import { getAnalyzer } from '../analyzer/index.ts';
-import { linkLexemes } from '../dict/match.ts';
+import { createSurfaceRankLookup, type SurfaceRankLookup } from '../dict/freq.ts';
+import { linkLexemes, linkTokens } from '../dict/match.ts';
 import { extractRuby, spansWithin, type RubySpan } from '../text/ruby.ts';
 import { segmentSentences, type SegmentedSentence } from '../text/sentences.ts';
 import { LexemeResolver, writeSentenceTokens } from './tokens.ts';
@@ -94,6 +95,7 @@ export async function ingestWork(input: IngestWork): Promise<IngestResult> {
       .run();
 
     const resolver = new LexemeResolver(tx);
+    const rankLookup = createSurfaceRankLookup();
     const sectionIds: string[] = [];
     const now = Math.floor(Date.now() / 1000);
 
@@ -116,6 +118,12 @@ export async function ingestWork(input: IngestWork): Promise<IngestResult> {
           analyzerId: analyzer.id,
           analyzerVersion: analyzer.version,
           tokenizedAt: now,
+          // Sections are immediately readable upon import: per-occurrence
+          // matching settles deterministic links at once, and any background
+          // homograph refinement or grammar indexing never blocks reading.
+          resolvedAt: now,
+          resolveTotal: 0,
+          resolveDone: 0,
         })
         .run();
 
@@ -125,42 +133,13 @@ export async function ingestWork(input: IngestWork): Promise<IngestResult> {
         ruby,
         dictionary: analyzer.dictionary,
         needsReview: origin === 'transcript',
+        rankLookup,
       });
     });
 
-    // New text means new lexemes, and a lexeme with no dictionary entry has no
-    // frequency band -- so the reader would mark every word in a freshly
-    // imported article as hard. Only the unlinked rows are touched, and it is a
-    // no-op when JMdict has not been imported yet.
     linkLexemes(tx);
-
-    // The denominator for the Library's progress readout, counted now so a
-    // freshly imported article shows "0 / n" rather than an empty bar while the
-    // drain is still spinning up. The drain recomputes it when it starts.
     for (const sectionId of sectionIds) {
-      const ambiguous = tx
-        .select({ n: sql<number>`count(distinct ${lexemes.id})` })
-        .from(lexemes)
-        .innerJoin(tokens, eq(tokens.lexemeId, lexemes.id))
-        .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-        .where(
-          sql`${sentences.sectionId} = ${sectionId}
-            and ${lexemes.dictMatch} = 'lemma_reading_multi'
-            and ${lexemes.dictResolver} is null`,
-        )
-        .get();
-
-      // Nothing ambiguous means nothing to wait for: stamp it readable now
-      // rather than making the drain do a lap to discover an empty list.
-      const total = ambiguous?.n ?? 0;
-      tx.update(sections)
-        .set({
-          resolveTotal: total,
-          resolveDone: 0,
-          resolvedAt: total === 0 ? now : null,
-        })
-        .where(eq(sections.id, sectionId))
-        .run();
+      linkTokens(tx, { sectionId });
     }
 
     return { workId, sectionIds };
@@ -196,9 +175,10 @@ export function writeSentences(
     ruby: RubySpan[];
     dictionary: string;
     needsReview: boolean;
+    rankLookup?: SurfaceRankLookup;
   },
 ): string[] {
-  const { sectionId, segmented, ruby, dictionary, needsReview } = options;
+  const { sectionId, segmented, ruby, dictionary, needsReview, rankLookup } = options;
 
   return segmented.map((sentence, index) => {
     const sentenceId = randomUUID();
@@ -219,6 +199,7 @@ export function writeSentences(
       sentenceStart: sentence.charStart,
       dictionary,
       analyzed: sentence.tokens,
+      rankLookup,
     });
     return sentenceId;
   });

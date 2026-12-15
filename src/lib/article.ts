@@ -13,8 +13,9 @@ import {
   works,
 } from '../db/schema.ts';
 import type { RubySpan } from './text/ruby.ts';
+import { lookupFalseFriend } from './dict/false-friends.ts';
 import { contentWord } from './dictionary.ts';
-import { learningGroupKeys } from './vocab.ts';
+import { knownGroupKeys, learningGroupKeys } from './vocab.ts';
 
 export interface ArticleToken {
   id: string;
@@ -42,6 +43,16 @@ export interface ArticleToken {
   common: boolean;
   /** The matched JMdict entry, and the key into `Article.senses`. */
   entryId: string | null;
+  /** Surface-orthography corpus rank (1 = commonest), or null if unimported. */
+  surfaceRank?: number | null;
+  /** True when author furigana (`<ruby>`) covers this token in the sentence. */
+  hasBookRuby?: boolean;
+  /** Sudachi canonical form when distinct (`ホント` -> `本当`). */
+  normalizedForm?: string | null;
+  /** Colloquial contraction breakdown attached to the host predicate (`～ちゃう`). */
+  colloquial?: string | null;
+  /** Sino-Japanese Traditional Chinese false-friend note when applicable. */
+  falseFriend?: string | null;
   /**
    * Whether this word counts as vocabulary, decided by `contentWord` in SQL
    * rather than re-spelled here. Only content words are ever marked hard: a
@@ -145,6 +156,8 @@ export interface Article {
    * shape the optimistic update needs.
    */
   learning: string[];
+  /** Group keys marked 已熟知 (`known`) whose underlines are suppressed in the reader. */
+  known?: string[];
   /**
    * Whether JMdict has been imported at all. Without it every word has a null
    * band, which would mark the entire article -- so the reader hides the
@@ -213,13 +226,20 @@ export function getArticle(sectionId: string): Article | null {
       pos: lexemes.pos,
       band: dictEntries.freqBand,
       common: dictEntries.common,
-      entryId: lexemes.dictEntryId,
+      headword: dictEntries.headword,
+      entryId: sql<string | null>`coalesce(${tokens.dictEntryId}, ${lexemes.dictEntryId})`,
+      surfaceRank: tokens.surfaceRank,
+      normalizedForm: tokens.normalizedForm,
+      colloquial: tokens.colloquial,
       contentWord: sql<number>`(${contentWord})`,
     })
     .from(sentences)
     .leftJoin(tokens, eq(tokens.sentenceId, sentences.id))
     .leftJoin(lexemes, eq(lexemes.id, tokens.lexemeId))
-    .leftJoin(dictEntries, eq(dictEntries.id, lexemes.dictEntryId))
+    .leftJoin(
+      dictEntries,
+      sql`${dictEntries.id} = coalesce(${tokens.dictEntryId}, ${lexemes.dictEntryId})`,
+    )
     .where(eq(sentences.sectionId, sectionId))
     .orderBy(asc(sentences.orderIndex), asc(tokens.orderIndex))
     .all();
@@ -240,12 +260,17 @@ export function getArticle(sectionId: string): Article | null {
     }
     // Left join: a sentence with no tokens still yields one row, with nulls.
     if (row.tokenId === null) continue;
+    const charStart = row.charStart!;
+    const charEnd = row.charEnd!;
+    const hasBookRuby = (sentence.ruby ?? []).some(
+      (span) => span.start < charEnd && span.end > charStart,
+    );
     sentence.tokens.push({
       id: row.tokenId,
       lexemeId: row.lexemeId!,
       sentenceId: row.sentenceId,
-      charStart: row.charStart!,
-      charEnd: row.charEnd!,
+      charStart,
+      charEnd,
       surface: row.surface!,
       reading: row.reading,
       lemma: row.lemma!,
@@ -254,6 +279,16 @@ export function getArticle(sectionId: string): Article | null {
       band: row.band,
       common: row.common ?? false,
       entryId: row.entryId,
+      surfaceRank: row.surfaceRank,
+      hasBookRuby,
+      normalizedForm: row.normalizedForm,
+      colloquial: row.colloquial,
+      falseFriend: lookupFalseFriend(
+        row.surface,
+        row.lemma,
+        row.normalizedForm,
+        row.headword,
+      ),
       // SQLite has no boolean; the comparison comes back as 0 or 1.
       contentWord: row.contentWord === 1,
     });
@@ -272,12 +307,12 @@ export function getArticle(sectionId: string): Article | null {
     .from(dictSenses)
     .where(
       sql`${dictSenses.entryId} in (
-        select distinct ${lexemes.dictEntryId}
+        select distinct coalesce(${tokens.dictEntryId}, ${lexemes.dictEntryId})
         from ${tokens}
         join ${lexemes} on ${lexemes.id} = ${tokens.lexemeId}
         join ${sentences} on ${sentences.id} = ${tokens.sentenceId}
         where ${sentences.sectionId} = ${sectionId}
-          and ${lexemes.dictEntryId} is not null
+          and coalesce(${tokens.dictEntryId}, ${lexemes.dictEntryId}) is not null
       )`,
     )
     .orderBy(asc(dictSenses.entryId), asc(dictSenses.orderIndex))
@@ -322,6 +357,7 @@ export function getArticle(sectionId: string): Article | null {
     senses,
     chapters,
     learning: learningGroupKeys(),
+    known: knownGroupKeys(),
     dictionaryReady:
       db.select({ one: sql<number>`1` }).from(dictEntries).limit(1).get() !==
       undefined,

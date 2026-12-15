@@ -290,8 +290,197 @@ export function writeResolution(
   model: string,
 ): void {
   if (entryId === null) return;
-  db.update(lexemes)
-    .set({ dictEntryId: entryId, dictResolver: model })
-    .where(eq(lexemes.id, lexemeId))
-    .run();
+  db.transaction((tx) => {
+    tx.update(lexemes)
+      .set({ dictEntryId: entryId, dictResolver: model })
+      .where(eq(lexemes.id, lexemeId))
+      .run();
+    tx.update(tokens)
+      .set({ dictEntryId: entryId, dictResolver: model })
+      .where(
+        and(
+          eq(tokens.lexemeId, lexemeId),
+          isNull(tokens.dictResolver),
+          sql`(${tokens.normalizedForm} is null or ${tokens.normalizedForm} = (select ${lexemes.lemma} from ${lexemes} where ${lexemes.id} = ${lexemeId}))`,
+        ),
+      )
+      .run();
+  });
+}
+
+const TOKEN_BATCH_SCHEMA = {
+  type: 'object',
+  properties: {
+    picks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          itemId: { type: 'integer' },
+          entryId: { type: ['string', 'null'] },
+        },
+        required: ['itemId', 'entryId'],
+      },
+    },
+  },
+  required: ['picks'],
+};
+
+/**
+ * Resolves a batch of remaining ambiguous content-word token occurrences in
+ * context (12 tokens per LLM call) without blocking reading.
+ */
+export async function resolvePendingTokensBatch(
+  limit = 12,
+  provider?: LlmProvider,
+): Promise<{ outcome: ResolveOutcome; exhausted: boolean }> {
+  const rows = db
+    .select({
+      tokenId: tokens.id,
+      surface: tokens.surface,
+      charStart: tokens.charStart,
+      charEnd: tokens.charEnd,
+      normalizedForm: tokens.normalizedForm,
+      sentenceText: sentences.text,
+      lemma: lexemes.lemma,
+      reading: lexemes.reading,
+      pos: lexemes.pos,
+      posDetail: lexemes.posDetail,
+      conjugationType: lexemes.conjugationType,
+    })
+    .from(tokens)
+    .innerJoin(lexemes, eq(lexemes.id, tokens.lexemeId))
+    .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
+    .where(
+      sql`${tokens.dictMatch} = 'lemma_reading_multi'
+        and ${tokens.dictResolver} is null
+        and (${tokens.isContent} is null or ${tokens.isContent} = 1)
+        and ${sentences.needsReview} = 0`,
+    )
+    .limit(limit * 2)
+    .all();
+
+  if (rows.length === 0) return { outcome: 'done', exhausted: true };
+
+  const askList: Array<{
+    itemId: number;
+    tokenId: string;
+    markedSentence: string;
+    candidates: ResolverCandidate[];
+  }> = [];
+
+  for (const row of rows) {
+    if (askList.length >= limit) break;
+    const found = matchCandidates(
+      row.lemma,
+      row.reading,
+      {
+        pos: row.pos,
+        posDetail: row.posDetail,
+        conjugationType: row.conjugationType,
+      },
+      db,
+      row.normalizedForm,
+    );
+    const cands = (found?.survivors ?? [])
+      .map((id) =>
+        candidateOf(id, {
+          pos: row.pos,
+          posDetail: row.posDetail,
+          conjugationType: row.conjugationType,
+        }),
+      )
+      .filter((c): c is ResolverCandidate => c !== null);
+
+    const meanings = new Set(cands.map((c) => sameMeaning(c.glosses[0] ?? '')));
+    if (cands.length < 2 || meanings.size < 2) {
+      // Candidates mean the same thing: mark settled deterministically without calling LLM.
+      db.update(tokens)
+        .set({ dictResolver: 'deterministic' })
+        .where(eq(tokens.id, row.tokenId))
+        .run();
+      continue;
+    }
+
+    askList.push({
+      itemId: askList.length + 1,
+      tokenId: row.tokenId,
+      markedSentence:
+        row.sentenceText.slice(0, row.charStart) +
+        `【${row.surface}】` +
+        row.sentenceText.slice(row.charEnd),
+      candidates: cands.slice(0, 6),
+    });
+  }
+
+  if (askList.length === 0) {
+    return { outcome: 'done', exhausted: rows.length < limit * 2 };
+  }
+
+  await yieldToInteractive();
+  const llm = provider ?? getLlmProvider();
+  const prompt = askList
+    .map((item) => {
+      const opts = item.candidates
+        .map(
+          (c) =>
+            `  - "${c.entryId}": ${c.headword}（${c.reading}）— ${c.glosses.join('; ')}`,
+        )
+        .join('\n');
+      return `#${item.itemId} 句子：${item.markedSentence}\n候選詞條：\n${opts}`;
+    })
+    .join('\n\n');
+
+  let run: { value: string } | null;
+  try {
+    run = await runAbortable((signal) =>
+      collect(
+        llm.stream({
+          temperature: 0,
+          format: TOKEN_BATCH_SCHEMA,
+          signal,
+          messages: [
+            {
+              role: 'system',
+              content:
+                '根據每句語境，為【...】處選出最符合該句語意的 JMdict 詞條 entryId。',
+            },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      ),
+    );
+  } catch {
+    return { outcome: 'unreachable', exhausted: false };
+  }
+
+  if (run === null) return { outcome: 'abandoned', exhausted: false };
+
+  try {
+    const parsed = JSON.parse(run.value) as {
+      picks?: Array<{ itemId: number; entryId: string | null }>;
+    };
+    const byId = new Map(askList.map((a) => [a.itemId, a]));
+    db.transaction((tx) => {
+      for (const item of askList) {
+        const pick = parsed.picks?.find((p) => p.itemId === item.itemId);
+        const chosen =
+          pick?.entryId && item.candidates.some((c) => c.entryId === pick.entryId)
+            ? pick.entryId
+            : null;
+        tx.update(tokens)
+          .set(
+            chosen
+              ? { dictEntryId: chosen, dictResolver: llm.model }
+              : { dictResolver: `${llm.model}:default` },
+          )
+          .where(eq(tokens.id, item.tokenId))
+          .run();
+      }
+    });
+  } catch {
+    // Keep unstamped so next lap retries cleanly.
+  }
+
+  return { outcome: 'done', exhausted: false };
 }

@@ -114,6 +114,12 @@ export const sections = sqliteTable(
      * the top -- so no foreign key, which would only be a second way to say so.
      */
     progressSentenceId: text('progress_sentence_id'),
+    /**
+     * When background full-section grammar indexing finished. Null means the
+     * background drain still needs to scan this section for automatic
+     * bidirectional grammar occurrences. Never blocks reading.
+     */
+    grammarIndexedAt: integer('grammar_indexed_at'),
   },
   (t) => [index('section_work_idx').on(t.workId, t.parentId, t.orderIndex)],
 );
@@ -270,12 +276,47 @@ export const tokens = sqliteTable(
     reading: text('reading'),
     /** JSON: pos_detail_1..3, conjugated_type, conjugated_form, word_type. */
     features: text('features').notNull(),
+    /** Sudachi's contextual canonical form (e.g. `ホント` -> `本当`, `気がつく` -> `付く`). */
+    normalizedForm: text('normalized_form'),
+    /** Analyzer-computed content-word flag excluding formal nouns and grammatical helpers. */
+    isContent: integer('is_content', { mode: 'boolean' }),
+    /** Colloquial contraction note attached to the host predicate (`～ちゃう`, `～てる`, etc.). */
+    colloquial: text('colloquial'),
+    /** Per-occurrence JMdict entry link, preserving sentence-specific homograph resolution. */
+    dictEntryId: text('dict_entry_id').references(() => dictEntries.id),
+    /** Per-occurrence match provenance ('lemma_reading' | 'lemma_reading_multi' | 'lemma'). */
+    dictMatch: text('dict_match'),
+    /** Model name when background homograph resolution settled an ambiguous occurrence. */
+    dictResolver: text('dict_resolver'),
+    /** Surface-orthography frequency rank (Jiten Novel + Global blend). Lower = commoner. */
+    surfaceRank: integer('surface_rank'),
   },
   (t) => [
     // The Dictionary's core query: every occurrence of a dictionary form.
     index('token_lexeme_idx').on(t.lexemeId),
+    index('token_dict_idx').on(t.dictEntryId),
     index('token_sentence_idx').on(t.sentenceId, t.orderIndex),
   ],
+);
+
+/**
+ * Surface-orthography frequency ranks from Jiten (CC BY-SA 4.0, Japanese Fiction
+ + Global Media). Keyed on `(form, reading)` in hiragana so kana spellings
+ * (`どこ` #194, `のむ`) and rare kanji spellings (`何処` #12,025, `呑む` #9,149)
+ * receive their actual reading-difficulty rank rather than sharing one entry band.
+ */
+export const surfaceFreq = sqliteTable(
+  'surface_freq',
+  {
+    form: text('form').notNull(),
+    /** Hiragana reading of `form`. */
+    reading: text('reading').notNull(),
+    novelRank: integer('novel_rank'),
+    globalRank: integer('global_rank'),
+    /** Precomputed blended rank (1 = commonest). */
+    rank: integer('rank').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.form, t.reading] })],
 );
 
 /**
@@ -428,6 +469,10 @@ export const grammarPoints = sqliteTable(
     nameZh: text('name_zh'),
     glossZh: text('gloss_zh'),
     glossModel: text('gloss_model'),
+    /** 'tsutsuji' | 'user' -- user-synthesized points carry `yomu:*` ids and survive つつじ re-imports. */
+    origin: text('origin').notNull().default('tsutsuji'),
+    /** Compiled Sudachi Mode-A pattern branches for user-synthesized grammar points. */
+    patternJson: text('pattern_json'),
   },
   (t) => [
     index('grammar_point_class_idx').on(t.meaningClass),
@@ -540,6 +585,8 @@ export const grammarOccurrences = sqliteTable(
     charEnd: integer('char_end').notNull(),
     /** The span as written when it was kept -- てい of ～ていた. */
     surface: text('surface').notNull(),
+    /** 'manual' (explicitly saved by reader) | 'auto' (background or synthesized corpus index). */
+    source: text('source').notNull().default('manual'),
     addedAt: integer('added_at')
       .notNull()
       .default(sql`(unixepoch())`),
@@ -640,10 +687,12 @@ export const userLexemeState = sqliteTable('user_lexeme_state', {
   lexemeId: text('lexeme_id')
     .primaryKey()
     .references(() => lexemes.id, { onDelete: 'cascade' }),
+  /** 'learning' (☆ 生詞, solid underline & quizzed) | 'known' (✓ 已熟知, underline hidden & not quizzed). */
+  status: text('status').notNull().default('learning'),
   addedAt: integer('added_at')
     .notNull()
     .default(sql`(unixepoch())`),
-  /** 0 until a quiz grades it. Reserved for SRS; nothing writes it yet. */
+  /** 0 until a quiz grades it. Leitner box 1..TOP_BOX. */
   familiarity: integer('familiarity').notNull().default(0),
   lastReviewedAt: integer('last_reviewed_at'),
   srsDue: integer('srs_due'),

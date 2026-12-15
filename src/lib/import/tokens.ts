@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import type { db } from '../../db/client.ts';
 import { lexemes, tokens } from '../../db/schema.ts';
 import type { AnalyzedToken } from '../analyzer/types.ts';
+import type { SurfaceRankLookup } from '../dict/freq.ts';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -95,9 +96,10 @@ export function writeSentenceTokens(
     sentenceStart: number;
     dictionary: string;
     analyzed: AnalyzedToken[];
+    rankLookup?: SurfaceRankLookup;
   },
 ): void {
-  const { sentenceId, sentenceStart, dictionary, analyzed } = options;
+  const { sentenceId, sentenceStart, dictionary, analyzed, rankLookup } = options;
   if (analyzed.length === 0) return;
 
   const rows = analyzed.map((token, index) => ({
@@ -123,6 +125,13 @@ export function writeSentenceTokens(
     surface: token.surface,
     reading: token.reading,
     features: JSON.stringify(token.features),
+    normalizedForm: token.normalizedForm ?? null,
+    isContent: token.isContent ?? null,
+    colloquial: token.colloquial ?? null,
+    surfaceRank:
+      token.isContent === false
+        ? null
+        : (rankLookup?.rankToken(token) ?? null),
   }));
 
   // Chunked so a long chapter does not blow SQLite's variable limit.

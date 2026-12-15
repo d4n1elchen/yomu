@@ -3,19 +3,26 @@ import { EdrdgNotice } from '../../../components/EdrdgNotice.tsx';
 import { getDictionaryEntry } from '../../../lib/dictionary.ts';
 import { toHiragana } from '../../../lib/text/kana.ts';
 import { posLabel } from '../../../lib/text/pos.ts';
+import { updateDictionaryWordStatus } from '../actions.ts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function DictionaryEntryPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ lexemeId: string }>;
+  searchParams: Promise<{ spelling?: string }>;
 }) {
   const { lexemeId } = await params;
+  const { spelling: spellingFilter } = await searchParams;
   const detail = getDictionaryEntry(lexemeId);
   if (!detail) notFound();
 
-  const { entry, occurrences, forms, meaning } = detail;
+  const { entry, occurrences, forms, spellings, falseFriend, meaning } = detail;
+  const filteredOccurrences = spellingFilter
+    ? occurrences.filter((o) => o.spelling === spellingFilter)
+    : occurrences;
 
   return (
     <main>
@@ -36,9 +43,7 @@ export default async function DictionaryEntryPage({
             {`nf${String(meaning.band).padStart(2, '0')}`}
           </span>
         ) : meaning?.common ? (
-          // JMdict flags it common but the newspaper corpus never ranked it,
-          // so there is no band to print -- and it is not a rare word either.
-          <span className="band" title="JMdict 標為常用詞，但語料庫沒有給出排名">
+          <span className="band" title="JMdict 標為常用詞">
             常用
           </span>
         ) : null}
@@ -50,17 +55,53 @@ export default async function DictionaryEntryPage({
         ) : null}
       </p>
 
+      <div className="entry-status-bar">
+        <form action={updateDictionaryWordStatus}>
+          <input type="hidden" name="lexemeId" value={entry.id} />
+          <input
+            type="hidden"
+            name="status"
+            value={entry.learning ? 'none' : 'learning'}
+          />
+          <button
+            type="submit"
+            className={entry.learning ? 'status-pill active' : 'status-pill'}
+          >
+            {entry.learning ? '★ 已標為生詞' : '☆ 標為生詞'}
+          </button>
+        </form>
+        <form action={updateDictionaryWordStatus}>
+          <input type="hidden" name="lexemeId" value={entry.id} />
+          <input
+            type="hidden"
+            name="status"
+            value={entry.known ? 'none' : 'known'}
+          />
+          <button
+            type="submit"
+            className={entry.known ? 'status-pill active ok' : 'status-pill'}
+          >
+            {entry.known ? '✓ 已熟知（點擊恢復底線）' : '✓ 標為已熟知'}
+          </button>
+        </form>
+      </div>
+
+      {falseFriend ? (
+        <p className="word-false-friend entry-false-friend" role="note">
+          <strong>⚠️ 同形異義提醒：</strong>
+          {falseFriend}
+        </p>
+      ) : null}
+
       <h2 className="section-label">語義</h2>
       {meaning === null ? (
-        <p className="empty">JMdict 沒有收錄這個詞。可能是名字，或是斷詞的誤判。</p>
+        <p className="empty">JMdict 沒有收錄這個詞。可能是名字，或是專有造詞。</p>
       ) : (
         <>
           <ol className="senses">
             {meaning.senses.map((sense, index) => (
               <li key={index}>
                 {sense.zh ? <span className="gloss-zh">{sense.zh}</span> : null}
-                {/* Until Phase C translates it, JMdict's English is the whole
-                    sense rather than a footnote under the Chinese. */}
                 <span
                   className={sense.zh ? 'gloss-en' : 'gloss-en sole'}
                   lang="en"
@@ -80,20 +121,11 @@ export default async function DictionaryEntryPage({
             </p>
           ) : null}
 
-          {/*
-            The runners-up, rather than a warning that says only "this might be
-            wrong". When the pick is wrong -- なる takes 生る「結果實」over
-            成る「成為」, and nothing in JMdict separates them -- the right
-            answer is one line below instead of hidden behind an apology.
-          */}
           {meaning.alternatives.length > 0 ? (
             <div className="alternatives">
               <p className="alternatives-label">
                 {meaning.resolver
-                  ? // The pick was resolved in context, not by frequency -- so
-                    // "took the commonest" would misdescribe it. The runners-up
-                    // still show, which is what makes a wrong resolution visible.
-                    '同形同音的其他詞條，這裡依句意選了其中一個：'
+                  ? '同形同音的其他詞條，這裡依句意選了其中一個：'
                   : '同形同音的其他詞條，這裡取了最常見的一個：'}
               </p>
               <ul>
@@ -118,12 +150,33 @@ export default async function DictionaryEntryPage({
         </>
       )}
 
-      <h2 className="section-label">{`${occurrences.length} 次出現`}</h2>
-      {occurrences.length === 0 ? (
+      <h2 className="section-label">{`${filteredOccurrences.length} 次出現`}</h2>
+      {spellings.length > 1 ? (
+        <div className="sub-facets">
+          <a
+            className={!spellingFilter ? 'active' : ''}
+            href={`/dictionary/${entry.id}`}
+          >
+            全部寫法 <span className="count">{occurrences.length}</span>
+          </a>
+          {spellings.map((sp) => (
+            <a
+              key={sp.form}
+              className={spellingFilter === sp.form ? 'active' : ''}
+              href={`/dictionary/${entry.id}?spelling=${encodeURIComponent(sp.form)}`}
+              lang="ja"
+            >
+              {sp.form} <span className="count">{sp.count}</span>
+            </a>
+          ))}
+        </div>
+      ) : null}
+
+      {filteredOccurrences.length === 0 ? (
         <p className="empty">這個詞只出現在尚未校對的文字裡。</p>
       ) : (
         <ul className="occurrences">
-          {occurrences.map((occurrence) => (
+          {filteredOccurrences.map((occurrence) => (
             <li key={occurrence.tokenId}>
               <a
                 href={`/read/${occurrence.sectionId}#sentence-${occurrence.sentenceId}`}

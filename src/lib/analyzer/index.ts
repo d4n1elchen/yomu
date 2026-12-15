@@ -1,13 +1,15 @@
 import { kuromojiAnalyzer } from './kuromoji.ts';
+import { isSudachiAvailable, sudachiAnalyzer } from './sudachi.ts';
 import type { Analyzer } from './types.ts';
 
 export type { AnalyzedToken, Analyzer, TokenFeatures } from './types.ts';
 
 /**
- * One analyzer for now. The indirection exists so that switching to UniDic
- * later is a change here plus a re-tokenize, and so that `analyzerId` /
- * `dictionary` are always recorded from a single source of truth.
+ * Uses Sudachi (`sudachi.rs` via `.venv`) whenever installed, falling back to
+ * kuromoji only on a fresh checkout where `npm run data:sudachi` has not been
+ * run yet (or when `YOMU_ANALYZER=kuromoji` is explicitly requested).
  */
 export function getAnalyzer(): Analyzer {
-  return kuromojiAnalyzer;
+  if (process.env.YOMU_ANALYZER === 'kuromoji') return kuromojiAnalyzer;
+  return isSudachiAvailable() ? sudachiAnalyzer : kuromojiAnalyzer;
 }

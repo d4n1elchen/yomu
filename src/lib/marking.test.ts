@@ -60,3 +60,50 @@ test('function words and punctuation are never marked', () => {
     false,
   );
 });
+
+test('surfaceRank overrides legacy JMdict bands and discounts book ruby', () => {
+  // Kana-usual どこ has band=47 in JMdict but surfaceRank=194 in Jiten: easy!
+  assert.equal(
+    isHardWord(
+      { contentWord: true, surfaceRank: 194, band: 47, common: true },
+      DEFAULT_LEVEL,
+    ),
+    false,
+  );
+  // Unranked-in-nf but common-flag 進捗 has surfaceRank=10650: marked at default level!
+  assert.equal(
+    isHardWord(
+      { contentWord: true, surfaceRank: 10650, band: null, common: true },
+      DEFAULT_LEVEL,
+    ),
+    true,
+  );
+  // Book ruby discounts medium-hard kanji reading burden (rank 10650 <= ~15950 cutoff).
+  assert.equal(
+    isHardWord(
+      {
+        contentWord: true,
+        surfaceRank: 10650,
+        hasBookRuby: true,
+        band: null,
+        common: true,
+      },
+      DEFAULT_LEVEL,
+    ),
+    false,
+  );
+  // Genuinely obscure word (rank 32000) stays tappable even with book ruby.
+  assert.equal(
+    isHardWord(
+      {
+        contentWord: true,
+        surfaceRank: 32000,
+        hasBookRuby: true,
+        band: null,
+        common: false,
+      },
+      DEFAULT_LEVEL,
+    ),
+    true,
+  );
+});

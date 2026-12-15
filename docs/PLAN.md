@@ -3,6 +3,14 @@
 What is decided and not yet built. Git history covers what happened; this
 covers what is next and why. Delete sections as they ship.
 
+## Shipped: Sudachi + Jiten surface frequency + bidirectional grammar & 10-question review
+
+- **Analyzer**: Replaced Kuromoji/IPADIC as primary analyzer with official `SudachiPy` (`SudachiDict-core`) persistent JSON-lines worker (`scripts/sudachi-worker.py`), achieving **99.45%** JMdict match rate on《カミュの歌鳥 花譜小説集》and **99% (141/143)** つつじ candidate coverage via UniDic→IPADIC feature projection (including volitional `う` split and `連用形-イ音便`→`連用タ接続`).
+- **Surface-Orthography Difficulty Grading**: Imported Jiten Novel + Global `(form, reading)` frequency ranks (`surface_freq`, 471,782 forms) so kana-usual words (`どこ` #194, `たべた` #300) and grammatical helpers (`れる/られる/せる`, formal nouns, `について/として`) are never underlined, while rare kanji spellings (`何処` #11,750, `呑む` #8,820) and literary vocabulary (`佇む`, `くぐもる`) are underlined; author `<ruby>` discounts reading difficulty by `2.2x`. Chapters stamp `resolvedAt` immediately on import and are never greyed out.
+- **Three-State Vocabulary & WordCard**: Statistical hard words use dashed underlines, `☆ 生詞` (`learning`) uses solid warm underlines, and `✓ 已熟知` (`known`) suppresses underlines with a 3.5 s undo bar and Dictionary management; `WordCard` displays Sino-Japanese Traditional Chinese false friends (`⚠️ 同形異義`) and colloquial contraction breakdowns (`～ちゃう`, `～てる`).
+- **Bidirectional Grammar & Example-Driven Mechanical Synthesis**: Full-book grammar concordance auto-indexes unambiguous `つつじ` A2–C patterns and user `yomu:*` rules immediately, batch-disambiguates polysemous spans in the background, and compiles new off-list patterns from LLM `【...】`-marked examples via `Sudachi SplitMode.A` in ~1.7 s with millisecond full-corpus scanning.
+- **10-Question Context Review (`/review`)**: Mixes due `生詞` and `文法` (max 10 per round), enforces anti-spoiler sentence selection from already-read chapters, masks target furigana until answered, provides `想不起來（直接看答案）` and `✓ 已熟知（不再考）` (plus auto-graduation at `TOP_BOX`), and credits passive `WordCard` lookups during reading.
+
 ## Naming
 
 **Library** is the list of articles. **Dictionary** is vocabulary and grammar.

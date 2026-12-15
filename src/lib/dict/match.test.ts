@@ -13,7 +13,7 @@ const { db, sqlite } = await import('../../db/client.ts');
 const { dictEntries, dictForms, dictSenses, lexemes } = await import(
   '../../db/schema.ts'
 );
-const { linkLexemes, matchLexeme } = await import('./match.ts');
+const { linkLexemes, linkTokens, matchLexeme } = await import('./match.ts');
 const { migrate } = await import('drizzle-orm/better-sqlite3/migrator');
 const { eq } = await import('drizzle-orm');
 
@@ -352,4 +352,55 @@ test('relink clears a model-resolution stamp along with the link it annotated', 
   const linked = db.select().from(lexemes).where(eq(lexemes.id, 'lex-1')).get();
   assert.equal(linked?.dictResolver, null);
   assert.equal(linked?.dictEntryId, '1');
+});
+
+test('Sudachi normalizedForm and NFKC disambiguate kana/fullwidth tokens per occurrence', () => {
+  entry({
+    id: '20',
+    band: 10,
+    headword: '点く',
+    reading: 'つく',
+    forms: [
+      ['点く', 'つく'],
+      ['つく', 'つく'],
+    ],
+    pos: 'v5k,vi',
+  });
+  entry({
+    id: '21',
+    band: 20,
+    headword: '付く',
+    reading: 'つく',
+    forms: [
+      ['付く', 'つく'],
+      ['つく', 'つく'],
+    ],
+    pos: 'v5k,vi',
+  });
+  entry({
+    id: '22',
+    band: 15,
+    headword: 'AI',
+    reading: 'えーあい',
+    forms: [['AI', 'えーあい']],
+    pos: 'n',
+  });
+
+  const godanKa = { pos: '動詞', posDetail: '自立', conjugationType: '五段・カ行イ音便' };
+  // Without normalizedForm, kana つく picks the commoner band (点く, '20', multi).
+  assert.deepEqual(matchLexeme('つく', 'ツク', godanKa), {
+    entryId: '20',
+    kind: 'lemma_reading_multi',
+  });
+  // With Sudachi's contextual normalizedForm = '付く' (as in 気がつく), picks '21' unambiguously!
+  assert.deepEqual(matchLexeme('つく', 'ツク', godanKa, db, '付く'), {
+    entryId: '21',
+    kind: 'lemma_reading',
+  });
+  // Fullwidth ＡＩ folds via NFKC to match JMdict's halfwidth AI.
+  assert.deepEqual(matchLexeme('ＡＩ', 'エーアイ', noun), {
+    entryId: '22',
+    kind: 'lemma_reading',
+  });
+  assert.equal(typeof linkTokens, 'function');
 });

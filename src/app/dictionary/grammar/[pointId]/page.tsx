@@ -2,29 +2,23 @@ import { notFound } from 'next/navigation';
 import { TsutsujiNotice } from '../../../../components/TsutsujiNotice.tsx';
 import { examplesOf, isKept, keptPoints } from '../../../../lib/grammar/library.ts';
 import { loadGrammar } from '../../../../lib/grammar/load.ts';
-import { releaseGrammarFromDictionary } from '../../actions.ts';
+import {
+  keepGrammarFromDictionary,
+  releaseGrammarFromDictionary,
+} from '../../actions.ts';
 
 export const dynamic = 'force-dynamic';
 
-/**
- * One grammar point: what it means, the points it is easily confused with, and
- * every sentence you kept it from.
- *
- * Laid out like a word's entry page on purpose -- meaning, then where it was
- * met, each sentence a link back into its chapter -- so the two halves of the
- * Dictionary read the same way.
- */
 export default async function GrammarPointPage({
   params,
 }: {
   params: Promise<{ pointId: string }>;
 }) {
-  const { pointId } = await params;
+  const { pointId: rawPointId } = await params;
+  const pointId = decodeURIComponent(rawPointId);
   const grammar = loadGrammar();
   const point = grammar.point(pointId);
   const kept = isKept(pointId);
-  // A kept point whose row a later つつじ dropped still has a page: something
-  // you chose to learn does not vanish because the data moved.
   if (!point && !kept) notFound();
 
   const examples = examplesOf(pointId);
@@ -39,6 +33,11 @@ export default async function GrammarPointPage({
 
       <h1 className="entry-head" lang="ja">
         ～{point?.base ?? pointId}
+        {point?.origin === 'user' ? (
+          <span className="user-tag" lang="zh-Hant-TW">
+            自建句型
+          </span>
+        ) : null}
       </h1>
       <p className="subtitle">
         {point ? (
@@ -54,6 +53,24 @@ export default async function GrammarPointPage({
         )}
       </p>
 
+      <div className="entry-status-bar">
+        {kept ? (
+          <form action={releaseGrammarFromDictionary}>
+            <input type="hidden" name="pointId" value={pointId} />
+            <button type="submit" className="status-pill active">
+              ★ 已收藏（點擊移出個人複習清單）
+            </button>
+          </form>
+        ) : point ? (
+          <form action={keepGrammarFromDictionary}>
+            <input type="hidden" name="pointId" value={pointId} />
+            <button type="submit" className="status-pill">
+              ＋ 加入個人文法庫（納入複習）
+            </button>
+          </form>
+        ) : null}
+      </div>
+
       <h2 className="section-label">意思</h2>
       {point?.nameZh ? (
         <ol className="senses">
@@ -66,18 +83,13 @@ export default async function GrammarPointPage({
         <p className="empty">還沒有中文說明。</p>
       )}
 
-      {/*
-        The 意味的等価クラス: expressions that paraphrase this one. Related and
-        never merged -- they are what a reader has to tell apart, which is why
-        they sit on the page rather than being folded into it.
-      */}
       {peers.length > 0 ? (
         <>
           <h2 className="section-label">相似句型</h2>
           <ul className="grammar-peers">
             {peers.map((peer) => (
               <li key={peer.id}>
-                <a href={`/dictionary/grammar/${peer.id}`}>
+                <a href={`/dictionary/grammar/${encodeURIComponent(peer.id)}`}>
                   <span lang="ja">～{peer.base}</span>
                   <span className="grammar-peer-gloss">{peer.glossZh ?? peer.nameZh}</span>
                   {keptIds.has(peer.id) ? (
@@ -90,12 +102,12 @@ export default async function GrammarPointPage({
         </>
       ) : null}
 
-      <h2 className="section-label">{`${examples.length} 個例句`}</h2>
+      <h2 className="section-label">{`全書庫共 ${examples.length} 個例句`}</h2>
       {examples.length === 0 ? (
         <p className="empty">
           {kept
             ? '例句所在的文章已刪除。句型還留在文法庫裡。'
-            : '這個句型還沒有加入文法庫。在句子上雙擊，就能從卡片上加入。'}
+            : '目前書庫中尚無此句型的出現紀錄。'}
         </p>
       ) : (
         <ul className="occurrences">
@@ -103,14 +115,15 @@ export default async function GrammarPointPage({
             <li key={example.sentenceId}>
               <a href={`/read/${example.sectionId}#sentence-${example.sentenceId}`}>
                 <span className="where" lang="ja">
+                  {example.source === 'manual' ? (
+                    <span className="learn-dot" title="手動收藏例句">
+                      ★
+                    </span>
+                  ) : null}
                   {example.workTitle}
                   {example.sectionTitle ? ` · ${example.sectionTitle}` : ''}
                   {example.stale ? <span lang="zh-Hant-TW"> · 句子已修改</span> : null}
                 </span>
-                {/*
-                  An edited sentence shows without its mark: the offsets were
-                  taken before the edit, and a wrong mark is worse than none.
-                */}
                 <span className="quote" lang="ja">
                   {example.stale ? (
                     example.text
@@ -127,15 +140,6 @@ export default async function GrammarPointPage({
           ))}
         </ul>
       )}
-
-      {kept ? (
-        <form action={releaseGrammarFromDictionary} className="grammar-release">
-          <input type="hidden" name="pointId" value={pointId} />
-          <button type="submit" className="link">
-            移出文法庫
-          </button>
-        </form>
-      ) : null}
 
       <TsutsujiNotice />
     </main>

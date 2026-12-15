@@ -37,6 +37,10 @@ export interface GrammarPoint extends GrammarEntry {
   /** Traditional Chinese, once generated and reviewed. Null until then. */
   nameZh: string | null;
   glossZh: string | null;
+  /** 'tsutsuji' | 'user' */
+  origin?: string;
+  /** JSON-encoded `SynthesizedPattern` for user-created `yomu:*` points. */
+  patternJson?: string | null;
 }
 
 export interface GrammarLibrary {
@@ -56,6 +60,11 @@ export interface GrammarLibrary {
 
 let cached: GrammarLibrary | null = null;
 
+/** Clears the in-process grammar cache after a user synthesizes a new `yomu:*` point. */
+export function invalidateGrammarCache(): void {
+  cached = null;
+}
+
 export function loadGrammar(): GrammarLibrary {
   if (cached) return cached;
 
@@ -68,6 +77,8 @@ export function loadGrammar(): GrammarLibrary {
       meaningName: grammarPoints.meaningName,
       nameZh: grammarPoints.nameZh,
       glossZh: grammarPoints.glossZh,
+      origin: grammarPoints.origin,
+      patternJson: grammarPoints.patternJson,
     })
     .from(grammarPoints)
     .all();

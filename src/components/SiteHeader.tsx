@@ -1,26 +1,38 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
-/**
- * Three places to be — the Library of articles, the Dictionary of words and
- * grammar, and Review of what you kept — plus the way in. Adding an article is
- * its own page rather than a dialog, so this is a link like any other.
- */
 export function SiteHeader() {
   const pathname = usePathname() ?? '/';
+  const [dueCount, setDueCount] = useState<number>(0);
 
-  // The login page is the way in, not a place inside the app: every link here
-  // would bounce straight back to it, and the warm card wants the room.
+  useEffect(() => {
+    if (pathname === '/login' || pathname.startsWith('/offline')) return;
+    let cancelled = false;
+    void fetch('/api/review/due')
+      .then((res) => (res.ok ? (res.json() as Promise<{ due?: number }>) : null))
+      .then((data) => {
+        if (!cancelled && typeof data?.due === 'number') {
+          setDueCount(data.due);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
+
   if (pathname === '/login') return null;
 
-  // Reading an article is being in the Library, as far as orientation goes.
   const inLibrary =
     pathname === '/' ||
     pathname.startsWith('/library') ||
     pathname.startsWith('/read');
   const inDictionary = pathname.startsWith('/dictionary');
   const inReview = pathname.startsWith('/review');
+
+  const dueBadge = dueCount > 15 ? '15+' : dueCount > 0 ? String(dueCount) : null;
 
   return (
     <header className="site-header">
@@ -37,6 +49,7 @@ export function SiteHeader() {
           </a>
           <a className={inReview ? 'active' : ''} href="/review">
             複習
+            {dueBadge ? <span className="nav-due-badge">{dueBadge}</span> : null}
           </a>
         </nav>
         <a className="new-article" href="/new">

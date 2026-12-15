@@ -9,9 +9,10 @@ export function EdrdgNotice() {
   return (
     <p className="edrdg">
       釋義來自{' '}
-      <a href="https://www.edrdg.org/jmdict/j_jmdict.html">JMdict</a>，©{' '}
-      Electronic Dictionary Research and Development Group，依{' '}
-      <a href="https://www.edrdg.org/edrdg/licence.html">CC BY-SA</a> 授權使用。
+      <a href="https://www.edrdg.org/jmdict/j_jmdict.html">JMdict</a>（©{' '}
+      Electronic Dictionary Research and Development Group，
+      <a href="https://www.edrdg.org/edrdg/licence.html">CC BY-SA</a>）；表層詞頻來自{' '}
+      <a href="https://jiten.moe">Jiten</a>（CC BY-SA 4.0）。
     </p>
   );
 }

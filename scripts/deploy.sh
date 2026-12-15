@@ -202,6 +202,9 @@ else
   npm install
 fi
 
+say "準備 Sudachi 斷詞環境"
+npm run data:sudachi
+
 # Build before migrating, because the build is the step most likely to fail and
 # it touches nothing. Migrating first meant a failed build left the schema moved
 # forward with the old server still running on it -- which is the one state
@@ -222,7 +225,10 @@ npm run db:migrate
 # every word -- so this is a warning, not a failure.
 if [ ! -d "$REPO/data" ] || [ -z "$(ls -A "$REPO/data" 2>/dev/null)" ]; then
   warn "data/ 是空的，辭典資料還沒匯入。讀取功能可用，但不會標記生難詞。"
-  warn "補上的方式：npm run data:jmdict 然後 npm run db:jmdict"
+  warn "補上的方式：npm run data:jmdict && npm run db:jmdict && npm run data:freq && npm run db:freq"
+elif [ ! -f "$REPO/data/jiten-novel.csv" ]; then
+  warn "尚未下載 Jiten 表層詞頻（data/jiten-*.csv），目前會退回 JMdict 舊版詞頻分級。"
+  warn "補上的方式：npm run data:freq 然後 npm run db:freq"
 fi
 
 # --- unit ------------------------------------------------------------------

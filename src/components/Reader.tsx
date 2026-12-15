@@ -2,8 +2,14 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { confirmName, toggleLearning } from '../app/read/actions.ts';
+import {
+  confirmName,
+  recordWordLookup,
+  setWordStatus,
+  toggleLearning,
+} from '../app/read/actions.ts';
 import type { Article, ArticleSentence, ArticleToken } from '../lib/article.ts';
+import type { VocabStatus } from '../lib/vocab.ts';
 import { DownloadChapter } from './DownloadChapter.tsx';
 import { DEFAULT_LEVEL, isHardWord } from '../lib/marking.ts';
 import { loadLevel, saveLevel } from '../lib/reading/level.ts';
@@ -65,11 +71,23 @@ export function Reader({
   const [learning, setLearningKeys] = useState<Set<string>>(
     () => new Set(article.learning),
   );
+  const [known, setKnownKeys] = useState<Set<string>>(
+    () => new Set(article.known ?? []),
+  );
+  const [undoToast, setUndoToast] = useState<{
+    lexemeId: string;
+    key: string;
+    lemma: string;
+    previousStatus: VocabStatus;
+  } | null>(null);
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [asking, setAsking] = useState<AskTarget | null>(null);
   const askingRef = useRef(asking);
   askingRef.current = asking;
   const learningRef = useRef(learning);
   learningRef.current = learning;
+  const knownRef = useRef(known);
+  knownRef.current = known;
   const rootRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const lastTap = useRef<Tap | null>(null);
@@ -88,15 +106,67 @@ export function Reader({
       else next.delete(key);
       return next;
     });
-    // Optimistic: the list is a note to yourself, and waiting for a round trip
-    // to see a star fill in would be the only slow thing on the page.
-    //
-    // Swallowed because this same reader runs offline, where the action cannot
-    // reach the server at all. The mark holds for the session and is lost on
-    // reload, which is the honest outcome and better than an unhandled
-    // rejection in the console of a page that is working as designed.
+    if (on) {
+      setKnownKeys((current) => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    }
     void toggleLearning(token.lexemeId, on).catch(() => {});
   }, []);
+
+  const onMarkKnown = useCallback((token: ArticleToken) => {
+    const key = groupKey(token);
+    const previousStatus: VocabStatus = learningRef.current.has(key)
+      ? 'learning'
+      : 'none';
+
+    setKnownKeys((current) => {
+      const next = new Set(current);
+      next.add(key);
+      return next;
+    });
+    setLearningKeys((current) => {
+      if (!current.has(key)) return current;
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
+    setWord(null);
+
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndoToast({
+      lexemeId: token.lexemeId,
+      key,
+      lemma: token.lemma,
+      previousStatus,
+    });
+    undoTimer.current = setTimeout(() => setUndoToast(null), 3500);
+
+    void setWordStatus(token.lexemeId, 'known').catch(() => {});
+  }, []);
+
+  const onUndoKnown = useCallback(() => {
+    if (!undoToast) return;
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    const { lexemeId, key, previousStatus } = undoToast;
+    setKnownKeys((current) => {
+      const next = new Set(current);
+      next.delete(key);
+      return next;
+    });
+    if (previousStatus === 'learning') {
+      setLearningKeys((current) => {
+        const next = new Set(current);
+        next.add(key);
+        return next;
+      });
+    }
+    setUndoToast(null);
+    void setWordStatus(lexemeId, previousStatus).catch(() => {});
+  }, [undoToast]);
 
   /**
    * Re-analysing the work changes this chapter's tokens, so the page is fetched
@@ -110,9 +180,20 @@ export function Reader({
     return null;
   };
 
+  const isLearningToken = useCallback(
+    (token: ArticleToken) => learning.has(groupKey(token)),
+    [learning],
+  );
+
   const marked = useCallback(
-    (token: ArticleToken) => explain && isHardWord(token, level),
-    [explain, level],
+    (token: ArticleToken) => {
+      if (!explain || !token.contentWord) return false;
+      const key = groupKey(token);
+      if (known.has(key)) return false;
+      if (learning.has(key)) return true;
+      return isHardWord(token, level);
+    },
+    [explain, known, learning, level],
   );
 
   // Consecutive sentences flow within a paragraph; a sentence marked as opening
@@ -135,11 +216,16 @@ export function Reader({
     const found = new Set<string>();
     for (const sentence of article.sentences) {
       for (const token of sentence.tokens) {
-        if (isHardWord(token, level)) found.add(token.lexemeId);
+        if (!token.contentWord) continue;
+        const key = groupKey(token);
+        if (known.has(key)) continue;
+        if (learning.has(key) || isHardWord(token, level)) {
+          found.add(token.lexemeId);
+        }
       }
     }
     return found.size;
-  }, [article.sentences, level]);
+  }, [article.sentences, known, learning, level]);
 
   // Read after mount rather than in the initial state: the server renders at the
   // default, and starting from storage would disagree with it on hydration.
@@ -155,6 +241,7 @@ export function Reader({
   useEffect(
     () => () => {
       if (closeTimer.current) clearTimeout(closeTimer.current);
+      if (undoTimer.current) clearTimeout(undoTimer.current);
     },
     [],
   );
@@ -166,23 +253,27 @@ export function Reader({
 
   useEffect(() => hold, [hold]);
 
+  const openCard = useCallback(
+    (token: ArticleToken, element: HTMLElement) => {
+      hold();
+      setWord({ token, rect: anchorOf(element) });
+      if (!offline && learningRef.current.has(groupKey(token))) {
+        void recordWordLookup(token.lexemeId).catch(() => {});
+      }
+    },
+    [hold, offline],
+  );
+
   const onSelectToken = useCallback(
     (token: ArticleToken, element: HTMLElement) => {
       // A drag that begins and ends inside one word still fires a click. That is
       // a selection, not a tap, and the word card must not cover it.
       if (window.getSelection()?.isCollapsed === false) return;
-      hold();
-      setWord({ token, rect: anchorOf(element) });
+      openCard(token, element);
     },
-    [hold],
+    [openCard],
   );
 
-  /**
-   * Hovering a marked word opens its card; leaving closes it, but not at once.
-   * The card is a fixed-position element rather than a child of the word, so
-   * the pointer is over neither of them on the way between the two -- closing
-   * on the first `mouseleave` would put the card out of reach.
-   */
   const onHoverToken = useCallback(
     (token: ArticleToken | null, element: HTMLElement) => {
       if (token === null) {
@@ -190,15 +281,10 @@ export function Reader({
         closeTimer.current = setTimeout(() => setWord(null), HOVER_GRACE_MS);
         return;
       }
-      // An open Q&A card wins over a word card, the same rule a double tap
-      // follows. Mid-drag the pointer also sweeps over words on its way to the end
-      // of a selection, and none of those crossings is a request to explain
-      // anything.
       if (askingRef.current || dragging.current) return;
-      hold();
-      setWord({ token, rect: anchorOf(element) });
+      openCard(token, element);
     },
-    [hold],
+    [hold, openCard],
   );
 
   // Only tracks whether a mouse button is down, so sweeping across words while
@@ -331,6 +417,7 @@ export function Reader({
                 key={sentence.id}
                 sentence={sentence}
                 marked={marked}
+                isLearning={isLearningToken}
                 selectedId={
                   word?.token.sentenceId === sentence.id ? word.token.id : null
                 }
@@ -360,6 +447,7 @@ export function Reader({
           }
           learning={learning.has(groupKey(word.token))}
           onToggleLearning={() => onToggleLearning(word.token)}
+          onMarkKnown={() => onMarkKnown(word.token)}
           rect={word.rect}
           onClose={() => setWord(null)}
           onPointerEnter={hold}
@@ -368,6 +456,17 @@ export function Reader({
           }}
         />
       ) : null}
+
+      {undoToast ? (
+        <div className="known-toast" role="status" aria-live="polite">
+          <span>
+            已將「<span lang="ja">{undoToast.lemma}</span>」標為熟知並隱藏底線
+          </span>
+          <button type="button" onClick={onUndoKnown}>
+            復原
+          </button>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -375,6 +474,7 @@ export function Reader({
 const Sentence = memo(function Sentence({
   sentence,
   marked,
+  isLearning,
   selectedId,
   asking,
   onSelect,
@@ -382,6 +482,7 @@ const Sentence = memo(function Sentence({
 }: {
   sentence: ArticleSentence;
   marked: (token: ArticleToken) => boolean;
+  isLearning: (token: ArticleToken) => boolean;
   selectedId: string | null;
   /** The Q&A card is open on this sentence. */
   asking: boolean;
@@ -397,6 +498,7 @@ const Sentence = memo(function Sentence({
       key={token.id}
       token={token}
       marked={marked(token)}
+      learning={isLearning(token)}
       selected={token.id === selectedId}
       bookRuby={inside.get(token.id)}
       bare={bare}

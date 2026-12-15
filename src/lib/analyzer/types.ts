@@ -28,6 +28,25 @@ export interface AnalyzedToken {
    * the analyzer's word and must not merge with one.
    */
   dictionary?: string;
+  /**
+   * Sudachi's canonical normalized spelling (`気がつく` -> `付く`, `ホント` ->
+   * `本当`, `もの凄い` -> `物凄い`, `クルマ` -> `車`). Used by dictionary linking
+   * and surface-aware difficulty grading while keeping `lemma` as the word's own
+   * dictionary form.
+   */
+  normalizedForm?: string;
+  /**
+   * Context-sensitive content-word judgement from the analyzer stream: false for
+   * particles, auxiliaries, affixes, numerals, formal grammatical nouns (`こと`,
+   * `もの`, `はず`, `わけ`), compound functional particles (`について`, `による`),
+   * and `て`-form helper verbs (`ている`, `てみる`, `ていく`).
+   */
+  isContent?: boolean;
+  /**
+   * Optional colloquial contraction grammar tag attached to this token or the
+   * auxiliary immediately following it (e.g. `ちゃう`, `てる`, `とく`, `なきゃ`).
+   */
+  colloquial?: string | null;
 }
 
 /**

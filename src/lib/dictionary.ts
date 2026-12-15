@@ -4,9 +4,14 @@ import { db } from '../db/client.ts';
 // A cycle -- article.ts counts words with `contentWord` from here -- but both
 // sides only call across it inside functions, never while the modules load.
 import { sectionLabel } from './article.ts';
+import { lookupFalseFriend } from './dict/false-friends.ts';
 import { matchCandidates } from './dict/match.ts';
 import { NAME_DICTIONARY } from './text/names.ts';
-import { groupMembers as lexemeGroupMembers, learningGroupKeys } from './vocab.ts';
+import {
+  groupMembers as lexemeGroupMembers,
+  knownGroupKeys,
+  learningGroupKeys,
+} from './vocab.ts';
 import {
   dictEntries,
   dictSenses,
@@ -40,10 +45,10 @@ const FUNCTION_POS = ['助詞', '助動詞'];
  * The Library's per-article vocabulary tally counts the same set, so that the
  * two pages cannot print numbers that disagree.
  */
-export const contentWord = sql`${lexemes.pos} not in ${[
+export const contentWord = sql`(${tokens.isContent} = 1 or (${tokens.isContent} is null and ${lexemes.pos} not in ${[
   ...EXCLUDED_POS,
   ...FUNCTION_POS,
-]} and ${lexemes.dictionary} <> ${NAME_DICTIONARY}`;
+]})) and ${lexemes.dictionary} <> ${NAME_DICTIONARY}`;
 
 /**
  * What counts as one word in the Dictionary listing.
@@ -82,6 +87,8 @@ export interface DictionaryEntry {
   forms: string[];
   /** On the 生詞 list. Group-resolved, like every other state here. */
   learning: boolean;
+  /** Marked as 已熟知. Group-resolved. */
+  known: boolean;
 }
 
 export interface DictionaryQuery {
@@ -89,21 +96,24 @@ export interface DictionaryQuery {
   q?: string;
   /** Only words on the 生詞 list. */
   learning?: boolean;
+  /** Only words marked 已熟知. */
+  known?: boolean;
   includeUnreviewed?: boolean;
   limit?: number;
 }
 
-/**
- * Whether any lexeme in this row's group is on the 生詞 list.
- *
- * Asked of the group rather than the row because the Dictionary already folds
- * 見る and 観る into one line, and a state that disagreed with that folding
- * would show one word marked and unmarked at once.
- */
 const onLearningList = sql`exists (
   select 1 from ${userLexemeState}
   join ${lexemes} as member on member.id = ${userLexemeState.lexemeId}
-  where coalesce(member.dict_entry_id, member.id) = ${wordGroup}
+  where ${userLexemeState.status} = 'learning'
+    and coalesce(member.dict_entry_id, member.id) = ${wordGroup}
+)`;
+
+const onKnownList = sql`exists (
+  select 1 from ${userLexemeState}
+  join ${lexemes} as member on member.id = ${userLexemeState.lexemeId}
+  where ${userLexemeState.status} = 'known'
+    and coalesce(member.dict_entry_id, member.id) = ${wordGroup}
 )`;
 
 export interface DictionaryPage {
@@ -128,7 +138,7 @@ function filters(query: DictionaryQuery, opts: { ignorePos?: boolean } = {}) {
       ? undefined
       : query.pos
         ? eq(lexemes.pos, query.pos)
-        : sql`${lexemes.pos} not in ${FUNCTION_POS}`,
+        : contentWord,
     query.q
       ? or(
           like(lexemes.lemma, `%${query.q}%`),
@@ -136,6 +146,7 @@ function filters(query: DictionaryQuery, opts: { ignorePos?: boolean } = {}) {
         )
       : undefined,
     query.learning ? onLearningList : undefined,
+    query.known ? onKnownList : undefined,
   ].filter(Boolean);
   return and(...clauses);
 }
@@ -248,6 +259,7 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
   // (it is words you picked by hand) and membership is by group key, which the
   // rows already carry.
   const learning = new Set(learningGroupKeys());
+  const known = new Set(knownGroupKeys());
 
   const entries: DictionaryEntry[] = [];
   for (const group of groups) {
@@ -262,6 +274,7 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
       workCount: group.workCount,
       forms: [...(formsByGroup.get(group.groupId) ?? [])],
       learning: learning.has(group.groupId),
+      known: known.has(group.groupId),
     });
   }
   // The SQL ordering ranks groups; the lemma tiebreak needs the representative,
@@ -274,6 +287,8 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
 export interface Occurrence {
   tokenId: string;
   surface: string;
+  /** Lemma spelling of the member lexeme (e.g. `飲む` vs `呑む` vs `のむ`). */
+  spelling: string;
   /** Offsets into `sentenceText`, for highlighting the word in place. */
   charStart: number;
   charEnd: number;
@@ -329,6 +344,10 @@ export interface DictionaryDetail {
   entry: Omit<DictionaryEntry, 'occurrences' | 'workCount' | 'forms'>;
   occurrences: Occurrence[];
   forms: string[];
+  /** Orthographic breakdown across member lemmas (`飲む (25)`, `呑む (4)`, `のむ (3)`). */
+  spellings: Array<{ form: string; count: number }>;
+  /** Traditional Chinese false-friend warning when this word is a Sino-Japanese false cognate. */
+  falseFriend: string | null;
   /** Null when nothing in JMdict matched -- a name, or a mis-segmentation. */
   meaning: DictionaryMeaning | null;
 }
@@ -440,12 +459,14 @@ export function getDictionaryEntry(
 
   if (!row) return null;
 
+  const groupKey = row.entryId ?? row.id;
   const entry = {
     id: row.id,
     lemma: row.lemma,
     reading: row.reading,
     pos: row.pos,
-    learning: new Set(learningGroupKeys()).has(row.entryId ?? row.id),
+    learning: new Set(learningGroupKeys()).has(groupKey),
+    known: new Set(knownGroupKeys()).has(groupKey),
   };
 
   const meaning: DictionaryMeaning | null =
@@ -477,6 +498,7 @@ export function getDictionaryEntry(
     .select({
       tokenId: tokens.id,
       surface: tokens.surface,
+      spelling: lexemes.lemma,
       charStart: tokens.charStart,
       charEnd: tokens.charEnd,
       sentenceId: sentences.id,
@@ -488,6 +510,7 @@ export function getDictionaryEntry(
       workTitle: works.title,
     })
     .from(tokens)
+    .innerJoin(lexemes, eq(lexemes.id, tokens.lexemeId))
     .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
     .innerJoin(sections, eq(sections.id, sentences.sectionId))
     .innerJoin(works, eq(works.id, sections.workId))
@@ -505,10 +528,24 @@ export function getDictionaryEntry(
       sectionTitle: sectionLabel(chapterTitle, title),
     }));
 
+  const spellingCounts = new Map<string, number>();
+  for (const occ of occurrences) {
+    spellingCounts.set(occ.spelling, (spellingCounts.get(occ.spelling) ?? 0) + 1);
+  }
+  const spellings = [...spellingCounts.entries()]
+    .map(([form, count]) => ({ form, count }))
+    .sort((a, b) => b.count - a.count || a.form.localeCompare(b.form));
+
   return {
     entry,
     occurrences,
     forms: [...new Set(occurrences.map((o) => o.surface))],
+    spellings,
+    falseFriend: lookupFalseFriend(
+      row.lemma,
+      meaning?.headword,
+      ...spellings.map((s) => s.form),
+    ),
     meaning,
   };
 }

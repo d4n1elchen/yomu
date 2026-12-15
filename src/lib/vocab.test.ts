@@ -9,8 +9,18 @@ process.env.YOMU_DB_PATH = path.join(dir, 'test.db');
 
 const { db, sqlite } = await import('../db/client.ts');
 const { dictEntries, lexemes } = await import('../db/schema.ts');
-const { isLearning, learningCount, learningGroupKeys, setLearning } =
-  await import('./vocab.ts');
+const {
+  creditWordLookup,
+  isKnown,
+  isLearning,
+  knownCount,
+  knownGroupKeys,
+  learningCount,
+  learningGroupKeys,
+  setLearning,
+  setVocabStatus,
+  vocabStatus,
+} = await import('./vocab.ts');
 const { migrate } = await import('drizzle-orm/better-sqlite3/migrator');
 
 const lexeme = (id: string, lemma: string, entryId: string | null) =>
@@ -90,4 +100,28 @@ test('a word that matched nothing can still be learned, keyed on itself', () => 
 test('unmarking something never marked is a no-op', () => {
   setLearning('lex-miru', false);
   assert.equal(learningCount(), 0);
+});
+
+test('three-state known status hides words across spelling variants and separates from learning', () => {
+  setVocabStatus('lex-miru', 'known');
+  assert.equal(vocabStatus('lex-miru'), 'known');
+  assert.equal(vocabStatus('lex-miru-kana'), 'known');
+  assert.equal(isKnown('lex-miru-kana'), true);
+  assert.equal(isLearning('lex-miru'), false);
+  assert.equal(knownCount(), 1);
+  assert.equal(learningCount(), 0);
+  assert.deepEqual(knownGroupKeys(), ['e-miru']);
+
+  // Switching back to learning transitions cleanly without duplicate group rows
+  setVocabStatus('lex-miru-kana', 'learning');
+  assert.equal(vocabStatus('lex-miru'), 'learning');
+  assert.equal(knownCount(), 0);
+  assert.equal(learningCount(), 1);
+
+  // Passive lookup credit postpones an immediate quiz for due learning words
+  assert.equal(creditWordLookup('lex-miru', 1000), true);
+  assert.equal(creditWordLookup('lex-miru', 1000 + 60), false);
+
+  setVocabStatus('lex-miru', 'none');
+  assert.equal(vocabStatus('lex-miru'), 'none');
 });

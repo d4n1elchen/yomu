@@ -68,8 +68,8 @@ test('lists one row per work, not per section', () => {
 });
 
 test('counts vocabulary the way the Dictionary counts it', () => {
-  // 昨日 図書館 本 三 冊 借り -- content words only, no particles, no 。
-  assert.equal(find('読書').vocabCount, 6);
+  // 昨日 図書館 本 借り -- real content words only (no particles, counters/numerals, or 。)
+  assert.equal(find('読書').vocabCount, 4);
 });
 
 test('the reader header and the Library row agree on the vocabulary count', () => {

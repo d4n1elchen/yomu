@@ -6,10 +6,11 @@ import {
   dictSenses,
   lexemes,
   sentences,
+  surfaceFreq,
   tokens,
 } from '../../db/schema.ts';
 import { contentWord } from '../dictionary.ts';
-import { toHiragana } from '../text/kana.ts';
+import { containsKanji, toHiragana } from '../text/kana.ts';
 import { NAME_DICTIONARY } from '../text/names.ts';
 import { derivedForms } from './derive.ts';
 import { familyAgrees, posAgrees, type AnalyzerPos } from './pos.ts';
@@ -68,8 +69,11 @@ const COMMON_WITHOUT_RANK = 24;
  * corpus to 射る, "to shoot", at nf26.
  */
 const preference = sql`coalesce(
-  ${dictEntries.freqBand},
-  case when ${dictEntries.common} then ${COMMON_WITHOUT_RANK} else 999 end
+  (select min(${surfaceFreq.rank}) from ${surfaceFreq}
+   where ${surfaceFreq.form} = ${dictEntries.headword}
+     and ${surfaceFreq.reading} = ${dictEntries.reading}),
+  ${dictEntries.freqBand} * 500,
+  case when ${dictEntries.common} then ${COMMON_WITHOUT_RANK * 500} else 999999 end
 )`;
 
 /**
@@ -164,8 +168,9 @@ export function matchLexeme(
   reading: string,
   analyzer: AnalyzerPos,
   tx: Tx | typeof db = db,
+  normalizedForm?: string | null,
 ): Match | null {
-  const found = matchCandidates(lemma, reading, analyzer, tx);
+  const found = matchCandidates(lemma, reading, analyzer, tx, normalizedForm);
   return found === null ? null : { entryId: found.survivors[0]!, kind: found.kind };
 }
 
@@ -187,26 +192,64 @@ export function matchCandidates(
   reading: string,
   analyzer: AnalyzerPos,
   tx: Tx | typeof db = db,
+  normalizedForm?: string | null,
 ): { survivors: string[]; kind: MatchKind } | null {
   if (lemma === '') return null;
+  const hira = reading !== '' ? toHiragana(reading) : null;
+  const nfkcLemma = lemma.normalize('NFKC');
+  const norm =
+    normalizedForm && normalizedForm !== '' && normalizedForm !== lemma
+      ? normalizedForm
+      : null;
 
-  if (reading !== '') {
-    const ranked = candidates(tx, lemma, toHiragana(reading));
-    if (ranked.length > 0) {
-      const survivors = narrow(ranked, tagsFor(tx, ranked), analyzer);
-      if (survivors.length > 0) {
-        return {
-          survivors,
-          kind: survivors.length > 1 ? 'lemma_reading_multi' : 'lemma_reading',
-        };
-      }
+  const tryLookup = (
+    form: string,
+    r: string | null,
+  ): { survivors: string[]; kind: MatchKind } | null => {
+    const ranked = candidates(tx, form, r);
+    if (ranked.length === 0) return null;
+    const survivors = narrow(ranked, tagsFor(tx, ranked), analyzer);
+    if (survivors.length === 0) return null;
+    return {
+      survivors,
+      kind:
+        r === null
+          ? 'lemma'
+          : survivors.length > 1
+            ? 'lemma_reading_multi'
+            : 'lemma_reading',
+    };
+  };
+
+  // When a kana token carries a specific kanji normalizedForm from Sudachi
+  // (e.g. `つく` in `気がつく` -> `付く`), prefer that contextual kanji entry.
+  if (norm && !containsKanji(lemma) && containsKanji(norm) && hira !== null) {
+    const byNorm = tryLookup(norm, hira);
+    if (byNorm) return byNorm;
+  }
+
+  if (hira !== null) {
+    const exact = tryLookup(lemma, hira);
+    if (exact) return exact;
+    if (nfkcLemma !== lemma) {
+      const nfkc = tryLookup(nfkcLemma, hira);
+      if (nfkc) return nfkc;
+    }
+    if (norm) {
+      const byNorm = tryLookup(norm, hira);
+      if (byNorm) return byNorm;
     }
   }
 
-  const ranked = candidates(tx, lemma, null);
-  if (ranked.length > 0) {
-    const survivors = narrow(ranked, tagsFor(tx, ranked), analyzer);
-    if (survivors.length > 0) return { survivors, kind: 'lemma' };
+  const byLemma = tryLookup(lemma, null);
+  if (byLemma) return byLemma;
+  if (nfkcLemma !== lemma) {
+    const byNfkc = tryLookup(nfkcLemma, null);
+    if (byNfkc) return byNfkc;
+  }
+  if (norm) {
+    const byNormOnly = tryLookup(norm, null);
+    if (byNormOnly) return byNormOnly;
   }
 
   // Only once the word as analyzed has matched nothing. Each rewrite names the
@@ -306,6 +349,99 @@ export function linkLexemes(
   }
 
   return stats;
+}
+
+/**
+ * Populates per-occurrence `token.dictEntryId` and `token.dictMatch`.
+ *
+ * Tokens whose `normalizedForm` matches `lexeme.lemma` inherit their lexeme's
+ * link in one bulk SQL update; tokens where Sudachi gave a distinct contextual
+ * `normalizedForm` (`気がつく` -> `付く`, `ホント` -> `本当`) are matched with
+ * that contextual form so different occurrences of `つく` in the same novel no
+ * longer share one global homograph guess.
+ */
+export function linkTokens(
+  tx: Tx | typeof db = db,
+  options: { sectionId?: string; relink?: boolean } = {},
+): void {
+  const inSection = options.sectionId
+    ? sql`and ${tokens.sentenceId} in (
+        select ${sentences.id} from ${sentences}
+        where ${sentences.sectionId} = ${options.sectionId}
+      )`
+    : sql``;
+  const onlyUnlinked = options.relink
+    ? sql``
+    : sql`and ${tokens.dictEntryId} is null and ${tokens.dictResolver} is null`;
+
+  // Fast bulk path: inherit lexeme link when normalizedForm adds no new spelling.
+  tx.run(sql`
+    update ${tokens}
+    set
+      dict_entry_id = (select ${lexemes.dictEntryId} from ${lexemes} where ${lexemes.id} = ${tokens.lexemeId}),
+      dict_match = (select ${lexemes.dictMatch} from ${lexemes} where ${lexemes.id} = ${tokens.lexemeId}),
+      dict_resolver = ${options.relink ? sql`null` : sql`${tokens.dictResolver}`}
+    where (${tokens.normalizedForm} is null or ${tokens.normalizedForm} = (
+      select ${lexemes.lemma} from ${lexemes} where ${lexemes.id} = ${tokens.lexemeId}
+    ))
+    ${inSection}
+    ${onlyUnlinked}
+  `);
+
+  // Contextual normalizedForm path: memoized per (lexemeId, normalizedForm).
+  const contextualRows = tx
+    .select({
+      tokenId: tokens.id,
+      lexemeId: tokens.lexemeId,
+      normalizedForm: tokens.normalizedForm,
+      dictionary: lexemes.dictionary,
+      lemma: lexemes.lemma,
+      reading: lexemes.reading,
+      pos: lexemes.pos,
+      posDetail: lexemes.posDetail,
+      conjugationType: lexemes.conjugationType,
+    })
+    .from(tokens)
+    .innerJoin(lexemes, eq(lexemes.id, tokens.lexemeId))
+    .where(
+      sql`${tokens.normalizedForm} is not null
+        and ${tokens.normalizedForm} <> ${lexemes.lemma}
+        and ${lexemes.dictionary} <> ${NAME_DICTIONARY}
+        and (${tokens.isContent} is null or ${tokens.isContent} = 1)
+        ${inSection}
+        ${onlyUnlinked}`,
+    )
+    .all();
+
+  if (contextualRows.length === 0) return;
+
+  const memo = new Map<string, Match | null>();
+  for (const row of contextualRows) {
+    const key = `${row.lexemeId}\t${row.normalizedForm}`;
+    let match = memo.get(key);
+    if (match === undefined) {
+      match = matchLexeme(
+        row.lemma,
+        row.reading,
+        {
+          pos: row.pos,
+          posDetail: row.posDetail,
+          conjugationType: row.conjugationType,
+        },
+        tx,
+        row.normalizedForm,
+      );
+      memo.set(key, match);
+    }
+    tx.update(tokens)
+      .set({
+        dictEntryId: match?.entryId ?? null,
+        dictMatch: match?.kind ?? null,
+        ...(options.relink ? { dictResolver: null } : {}),
+      })
+      .where(eq(tokens.id, row.tokenId))
+      .run();
+  }
 }
 
 /**

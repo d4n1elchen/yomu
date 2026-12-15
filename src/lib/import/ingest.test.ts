@@ -13,6 +13,7 @@ const { db, sqlite } = await import('../../db/client.ts');
 const { lexemes, sections, sentences, tokens, works } = await import(
   '../../db/schema.ts'
 );
+const { getAnalyzer } = await import('../analyzer/index.ts');
 const { isReadable } = await import('../analysis/drain.ts');
 const { ingestWork } = await import('./ingest.ts');
 const { parseEpub } = await import('../epub/epub.ts');
@@ -55,7 +56,7 @@ test('imports a pasted article as a one-section work', async () => {
     .where(eq(sections.id, sectionIds[0]!))
     .get();
   // Provenance must be recorded, or a later dictionary swap is unrecoverable.
-  assert.equal(section?.analyzerId, 'kuromoji-ipadic');
+  assert.equal(section?.analyzerId, getAnalyzer().id);
   assert.equal(section?.editState, 'editable');
   assert.equal(section?.sourceText, SAMPLE);
 

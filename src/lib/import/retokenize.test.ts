@@ -8,7 +8,8 @@ const dir = mkdtempSync(path.join(tmpdir(), 'yomu-test-'));
 process.env.YOMU_DB_PATH = path.join(dir, 'test.db');
 
 const { db, sqlite } = await import('../../db/client.ts');
-const { sections, sentences, tokens } = await import('../../db/schema.ts');
+const { grammarPoints, sections, sentences, tokens } = await import('../../db/schema.ts');
+const { keepGrammarPoint, examplesOf } = await import('../grammar/library.ts');
 const { ingestWork } = await import('./ingest.ts');
 const { misalignedSections, retokenizeSection } = await import('./retokenize.ts');
 const { parseEpub } = await import('../epub/epub.ts');
@@ -94,4 +95,41 @@ test('repairs a section the old analyzer misaligned, keeping the bookmark', asyn
   const section = db.select().from(sections).where(eq(sections.id, sectionId)).get();
   assert.equal(section?.progressSentenceId, repaired[2]!.id);
   assert.notEqual(section?.resolvedAt, null, 'a settled section was reopened');
+});
+
+test('retokenizeSection preserves manually saved grammar examples onto rebuilt sentences', async () => {
+  const { sectionIds } = await ingestWork({
+    title: '文法保存',
+    sourceType: 'paste',
+    sections: [{ body: '雨が降っている。明日も降るだろう。' }],
+  });
+  const secId = sectionIds[0]!;
+  const sents = texts(secId);
+
+  db.insert(grammarPoints)
+    .values({
+      id: '3181',
+      base: 'だろう',
+      difficulty: 'A2',
+      meaningClass: 'guess',
+      meaningName: '推量',
+      nameZh: '～だろう（大概…吧）',
+      glossZh: '表示推測',
+    })
+    .run();
+
+  keepGrammarPoint({
+    pointId: '3181',
+    sentenceId: sents[1]!.id,
+    sentenceRevision: 0,
+    charStart: 5,
+    charEnd: 8,
+    surface: 'だろう',
+  });
+
+  await retokenizeSection(secId);
+  const preserved = examplesOf('3181');
+  assert.equal(preserved.length, 1);
+  assert.equal(preserved[0]!.text, '明日も降るだろう。');
+  assert.equal(preserved[0]!.text.slice(preserved[0]!.charStart, preserved[0]!.charEnd), 'だろう');
 });

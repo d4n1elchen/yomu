@@ -16,6 +16,7 @@ import type { ArticleToken } from '../lib/article.ts';
 export function TokenSpan({
   token,
   marked,
+  learning = false,
   selected,
   bookRuby = [],
   bare = false,
@@ -23,8 +24,10 @@ export function TokenSpan({
   onHover,
 }: {
   token: ArticleToken;
-  /** Above the difficulty slider: gets the dashed underline and the card. */
+  /** Above the difficulty slider or on the 生詞 list: gets an underline and card. */
   marked: boolean;
+  /** On the 生詞 list: renders a solid warm underline distinct from statistical dashed marks. */
+  learning?: boolean;
   selected: boolean;
   /** The book's ruby inside this token, offsets relative to its surface. */
   bookRuby?: RubySpan[];
@@ -37,7 +40,12 @@ export function TokenSpan({
   /** Null on the way out. Hover is the pointer affordance; tapping still works. */
   onHover: (token: ArticleToken | null, element: HTMLElement) => void;
 }) {
-  const className = ['token', marked ? 'marked' : '', selected ? 'selected' : '']
+  const className = [
+    'token',
+    marked ? 'marked' : '',
+    marked && learning ? 'learning' : '',
+    selected ? 'selected' : '',
+  ]
     .filter(Boolean)
     .join(' ');
 

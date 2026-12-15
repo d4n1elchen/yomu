@@ -11,14 +11,16 @@
  * sentence edited since tokenizing cannot drift between the two.
  */
 
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, isNotNull } from 'drizzle-orm';
 import { db } from '../../db/client.ts';
-import { lexemes, sentences, tokens } from '../../db/schema.ts';
+import { grammarPoints, lexemes, sentences, tokens } from '../../db/schema.ts';
+import { analyzeModeA } from '../analyzer/sudachi.ts';
 import { getLlmProvider } from '../llm/index.ts';
 import { analysisVersion, readAnalysis, writeAnalysis } from './cache.ts';
-import { identifyGrammar, type Identified } from './identify.ts';
-import { loadGrammar } from './load.ts';
+import { identifyGrammar, type Identified, type IdentifiedPoint } from './identify.ts';
+import { loadGrammar, type GrammarLibrary } from './load.ts';
 import { matchSentence, type MatchToken } from './match.ts';
+import { matchModeAPattern, type SynthesizedPattern } from './synthesize.ts';
 
 export interface SentenceGrammar extends Identified {
   /** The sentence's own text, so the card can mark the span in it. */
@@ -39,6 +41,60 @@ export interface GrammarInSentenceOptions {
   signal?: AbortSignal;
   /** Ask the model again even when a cached analysis is still valid: 重新分析. */
   fresh?: boolean;
+}
+
+async function matchUserPoints(
+  sentenceText: string,
+  grammar: GrammarLibrary,
+): Promise<IdentifiedPoint[]> {
+  const userRows = db
+    .select({
+      id: grammarPoints.id,
+      patternJson: grammarPoints.patternJson,
+    })
+    .from(grammarPoints)
+    .where(isNotNull(grammarPoints.patternJson))
+    .all();
+  if (userRows.length === 0) return [];
+
+  const modeA = await analyzeModeA(sentenceText);
+  const found: IdentifiedPoint[] = [];
+  for (const row of userRows) {
+    const point = grammar.point(row.id);
+    if (!point || !row.patternJson) continue;
+    try {
+      const pattern = JSON.parse(row.patternJson) as SynthesizedPattern;
+      const spans = matchModeAPattern(modeA, pattern);
+      if (spans.length > 0) {
+        const first = spans[0]!;
+        found.push({
+          pointId: row.id,
+          point,
+          charStart: first.charStart,
+          charEnd: first.charEnd,
+          surface: first.surface,
+        });
+      }
+    } catch {
+      continue;
+    }
+  }
+  return found;
+}
+
+function mergeIdentifiedPoints(
+  base: IdentifiedPoint[],
+  extra: IdentifiedPoint[],
+): IdentifiedPoint[] {
+  if (extra.length === 0) return base;
+  const seen = new Set(base.map((p) => p.pointId));
+  const merged = [...base];
+  for (const p of extra) {
+    if (seen.has(p.pointId)) continue;
+    seen.add(p.pointId);
+    merged.push(p);
+  }
+  return merged.sort((a, b) => a.charStart - b.charStart);
 }
 
 export async function grammarInSentence(
@@ -65,6 +121,8 @@ export async function grammarInSentence(
   // its difficulty slider when JMdict is missing rather than marking every word.
   if (grammar.size === 0) return empty;
 
+  const userHits = await matchUserPoints(sentence.text, grammar);
+
   const provider = getLlmProvider();
   // Any model on the list will do for a cached answer, best first: an answer
   // the fallback gave while the cloud was down is still this sentence's answer,
@@ -74,7 +132,13 @@ export async function grammarInSentence(
       const version = analysisVersion(model, grammar);
       const hit = readAnalysis(sentenceId, sentence.revision, version, grammar);
       if (hit) {
-        return { ...hit, sentence: sentence.text, revision: sentence.revision, cached: true };
+        return {
+          ...hit,
+          points: mergeIdentifiedPoints(hit.points, userHits),
+          sentence: sentence.text,
+          revision: sentence.revision,
+          cached: true,
+        };
       }
     }
   }
@@ -104,7 +168,13 @@ export async function grammarInSentence(
   }));
 
   const matches = matchSentence(matchable, grammar.inventory);
-  if (matches.length === 0) return empty;
+  if (matches.length === 0) {
+    return {
+      ...empty,
+      points: userHits,
+      answered: userHits.length > 0,
+    };
+  }
 
   const identified = await identifyGrammar({
     sentence: sentence.text,
@@ -124,6 +194,7 @@ export async function grammarInSentence(
 
   return {
     ...identified,
+    points: mergeIdentifiedPoints(identified.points, userHits),
     sentence: sentence.text,
     revision: sentence.revision,
     cached: false,

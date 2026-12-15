@@ -19,7 +19,7 @@ import './env.ts';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { db, sqlite } from '../src/db/client.ts';
 import { dictEntries, lexemes, sentences, tokens } from '../src/db/schema.ts';
-import { dictionaryMatchReport, linkLexemes } from '../src/lib/dict/match.ts';
+import { dictionaryMatchReport, linkLexemes, linkTokens } from '../src/lib/dict/match.ts';
 import {
   resolveOne,
   resolverContext,
@@ -59,6 +59,7 @@ const before = new Map(
 
 db.transaction((tx) => {
   linkLexemes(tx, { relink: true });
+  linkTokens(tx, { relink: true });
 });
 report('relinked');
 

@@ -30,6 +30,7 @@ export function WordCard({
   senses,
   learning,
   onToggleLearning,
+  onMarkKnown,
   onConfirmName,
   rect,
   onClose,
@@ -43,6 +44,8 @@ export function WordCard({
   /** Whether this word is already on the 生詞 list. */
   learning: boolean;
   onToggleLearning: () => void;
+  /** Marks the word as 已熟知, hiding its underline and graduating it from review. */
+  onMarkKnown: () => void;
   /**
    * Confirms a name, resolving to an error to show or null. Absent where names
    * cannot be confirmed -- a downloaded chapter has no server to re-analyse it.
@@ -92,6 +95,25 @@ export function WordCard({
         <p className="word-inflected">
           文中形{' '}
           <span lang="ja">{token.surface}</span>
+          {token.normalizedForm &&
+          token.normalizedForm !== token.lemma &&
+          token.normalizedForm !== token.surface ? (
+            <>
+              {' '}
+              · 標準形 <span lang="ja">{token.normalizedForm}</span>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+
+      {token.colloquial ? (
+        <p className="word-colloquial">口語變化：{token.colloquial}</p>
+      ) : null}
+
+      {token.falseFriend ? (
+        <p className="word-false-friend" role="note">
+          <strong>⚠️ 同形異義：</strong>
+          {token.falseFriend}
         </p>
       ) : null}
 
@@ -138,10 +160,15 @@ export function WordCard({
             <span aria-hidden="true">{learning ? '★' : '☆'}</span>
             {learning ? '已標為生詞' : '標為生詞'}
           </button>
-          {/*
-            A split name is marked because its pieces match nothing, so the card
-            on one of those pieces is where the split is noticed.
-          */}
+          <button
+            type="button"
+            className="learn"
+            onClick={onMarkKnown}
+            title="隱藏此詞底線，不再於文中標出或考複習"
+          >
+            <span aria-hidden="true">✓</span>
+            已熟知
+          </button>
           {sentence && onConfirmName ? (
             <button type="button" className="learn" onClick={() => setNaming(true)}>
               標為人名

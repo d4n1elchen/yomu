@@ -188,6 +188,34 @@ h1 {
   font-weight: 500;
 }
 
+.nav-due-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.42rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.72rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  vertical-align: 0.05em;
+}
+
+.chapter-review-nudge {
+  margin: 2.25rem 0 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.chapter-review-nudge a {
+  color: var(--accent);
+  font-weight: 500;
+}
+
 .new-article {
   margin-left: auto;
   display: inline-flex;
@@ -851,6 +879,12 @@ button:disabled {
   cursor: help;
 }
 
+/* A word explicitly marked as ☆ 生詞 gets a warm solid underline so it stands
+   out cleanly from statistical dashed candidates while staying tappable. */
+.token.marked.learning {
+  border-bottom: 2px solid var(--accent);
+}
+
 .token.marked:hover {
   background: var(--accent-soft);
 }
@@ -961,6 +995,140 @@ rt {
   font-size: 0.95rem;
   color: var(--ink);
   margin-left: 0.35rem;
+}
+
+.word-colloquial {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.word-false-friend {
+  margin: 0.5rem 0 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid #e6cfa8;
+  background: #fdf6e9;
+  color: var(--ink);
+  font-size: 0.78rem;
+  line-height: 1.55;
+}
+
+.word-false-friend strong {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.known-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.55rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgba(34, 32, 28, 0.14);
+  font-size: 0.82rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.known-toast button {
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+}
+
+.grammar-synth-box {
+  margin-top: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.grammar-synth-input {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
+.grammar-synth-input input {
+  flex: 1;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.55rem;
+}
+
+.synth-field {
+  display: block;
+  margin-top: 0.45rem;
+}
+
+.synth-field span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-bottom: 0.15rem;
+}
+
+.synth-field input {
+  font-size: 0.84rem;
+  padding: 0.35rem 0.5rem;
+}
+
+.synth-matches {
+  list-style: none;
+  padding: 0;
+  margin: 0.55rem 0;
+  max-height: 11rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+
+.synth-matches li {
+  border-bottom: 1px solid var(--border);
+  padding: 0.4rem 0;
+}
+
+.synth-matches label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+
+.synth-where {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+
+.synth-quote {
+  display: block;
+  font-family: var(--serif);
+  font-size: 0.88rem;
+  line-height: 1.65;
+}
+
+.synth-quote mark {
+  background: var(--accent-soft);
+  color: var(--ink);
+  border-bottom: 1.5px solid var(--accent);
+}
+
+.grammar-synth-saved {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ok);
+}
+
+.grammar-synth-saved a {
+  color: var(--accent);
 }
 
 .word-senses {
@@ -1122,6 +1290,93 @@ rt {
   font-size: 0.7em;
   color: var(--accent);
   vertical-align: 0.15em;
+}
+
+.known-dot {
+  margin-right: 0.35rem;
+  font-size: 0.78em;
+  color: var(--ok);
+  vertical-align: 0.1em;
+}
+
+.user-tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 0.68rem;
+  vertical-align: middle;
+}
+
+.sub-facets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: -0.5rem 0 1.25rem;
+  font-size: 0.76rem;
+}
+
+.sub-facets a {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.sub-facets a.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.entry-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 1.25rem;
+}
+
+.entry-status-bar form {
+  margin: 0;
+}
+
+.status-pill {
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.status-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.status-pill.active.ok {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+
+.entry-false-friend {
+  margin: 0 0 1.25rem;
+}
+
+.entries li.entry-with-action {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.entries li.entry-with-action > a {
+  flex: 1;
 }
 
 .entries {
@@ -2387,6 +2642,116 @@ button.link.danger {
   justify-content: space-between;
   gap: 1rem;
   font-size: 0.85rem;
+}
+
+.review-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.7rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.review-badge {
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 500;
+}
+
+.review-step {
+  font-variant-numeric: tabular-nums;
+}
+
+.choice-reading {
+  font-family: var(--serif);
+  font-weight: 600;
+}
+
+.choice-sep {
+  color: var(--faint);
+}
+
+.review-skip-row {
+  margin-top: 0.65rem;
+  text-align: right;
+}
+
+.review-skip {
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.review-skip:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.review-reveal {
+  margin: 0 0 0.9rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.review-reveal-head {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.review-reveal-reading {
+  font-family: var(--serif);
+  color: var(--muted);
+}
+
+.review-reveal-pos {
+  margin-left: 0.45rem;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+.review-reveal-senses {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+.review-next-links {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.review-known-btn {
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--ok);
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 0.78rem;
+}
+
+.review-done-card h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.2rem;
+}
+
+.review-summary-stat {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.review-quiet {
+  margin: 0 0 1.1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
 /* Dashed rather than solid: a way back to something, not a question to ask. */

@@ -1,8 +1,14 @@
-import { and, eq, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, ne } from 'drizzle-orm';
 import { db } from '../../db/client.ts';
-import { lexemes, sections, sentences, tokens } from '../../db/schema.ts';
+import {
+  grammarOccurrences,
+  sections,
+  sentences,
+  tokens,
+} from '../../db/schema.ts';
 import { getAnalyzer } from '../analyzer/index.ts';
-import { linkLexemes } from '../dict/match.ts';
+import { createSurfaceRankLookup } from '../dict/freq.ts';
+import { linkLexemes, linkTokens } from '../dict/match.ts';
 import { namesOf } from '../names.ts';
 import { applyNames } from '../text/names.ts';
 import { extractRuby } from '../text/ruby.ts';
@@ -59,24 +65,6 @@ export function staleSections(): string[] {
     .map((row) => row.id);
 }
 
-/** Unresolved ambiguous lexemes among a section's tokens -- the drain's queue. */
-function ambiguousIn(sectionId: string): Set<string> {
-  const rows = db
-    .selectDistinct({ id: lexemes.id })
-    .from(lexemes)
-    .innerJoin(tokens, eq(tokens.lexemeId, lexemes.id))
-    .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-    .where(
-      and(
-        eq(sentences.sectionId, sectionId),
-        eq(lexemes.dictMatch, 'lemma_reading_multi'),
-        isNull(lexemes.dictResolver),
-      ),
-    )
-    .all();
-  return new Set(rows.map((r) => r.id));
-}
-
 /**
  * Throws a section's sentences and tokens away and derives them again from its
  * `sourceText`, which import stores untouched for exactly this, with the work's
@@ -118,12 +106,34 @@ export async function retokenizeSection(sectionId: string): Promise<void> {
     .orderBy(sentences.orderIndex)
     .all();
   const bookmark = locate(text, old, section.progressSentenceId);
-  const before = ambiguousIn(sectionId);
+
+  // Snapshot manually saved grammar examples in this section before deleting
+  // old sentence rows (which cascade-delete grammar_occurrence), so confirming
+  // a character name or upgrading analyzers never wipes the reader's examples.
+  const savedExamples = db
+    .select({
+      pointId: grammarOccurrences.pointId,
+      sentenceText: sentences.text,
+      charStart: grammarOccurrences.charStart,
+      charEnd: grammarOccurrences.charEnd,
+      surface: grammarOccurrences.surface,
+      addedAt: grammarOccurrences.addedAt,
+    })
+    .from(grammarOccurrences)
+    .innerJoin(sentences, eq(sentences.id, grammarOccurrences.sentenceId))
+    .where(
+      and(
+        eq(sentences.sectionId, sectionId),
+        eq(grammarOccurrences.source, 'manual'),
+      ),
+    )
+    .all();
 
   db.transaction((tx) => {
     // Tokens go with their sentences by cascade.
     tx.delete(sentences).where(eq(sentences.sectionId, sectionId)).run();
 
+    const rankLookup = createSurfaceRankLookup();
     const ids = writeSentences(tx, new LexemeResolver(tx), {
       sectionId,
       segmented,
@@ -132,8 +142,47 @@ export async function retokenizeSection(sectionId: string): Promise<void> {
       // A transcript's review flag is per sentence and the boundaries moved, so
       // it is kept only as "some of this still needs reading".
       needsReview: old.some((s) => s.needsReview),
+      rankLookup,
     });
     linkLexemes(tx);
+    linkTokens(tx, { sectionId });
+
+    // Re-attach manually saved grammar examples onto the rebuilt sentences.
+    for (const ex of savedExamples) {
+      let targetIdx = segmented.findIndex((s) => s.text === ex.sentenceText);
+      let charStart = ex.charStart;
+      let charEnd = ex.charEnd;
+      if (targetIdx === -1 && ex.surface) {
+        targetIdx = segmented.findIndex((s) => s.text.includes(ex.surface));
+        if (targetIdx !== -1) {
+          charStart = segmented[targetIdx]!.text.indexOf(ex.surface);
+          charEnd = charStart + ex.surface.length;
+        }
+      }
+      if (targetIdx !== -1) {
+        const newSentenceText = segmented[targetIdx]!.text;
+        if (newSentenceText.slice(charStart, charEnd) !== ex.surface) {
+          const at = newSentenceText.indexOf(ex.surface);
+          if (at !== -1) {
+            charStart = at;
+            charEnd = at + ex.surface.length;
+          }
+        }
+        tx.insert(grammarOccurrences)
+          .values({
+            pointId: ex.pointId,
+            sentenceId: ids[targetIdx]!,
+            sentenceRevision: 0,
+            charStart,
+            charEnd,
+            surface: ex.surface,
+            source: 'manual',
+            addedAt: ex.addedAt,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+    }
 
     let progressSentenceId: string | null = null;
     if (bookmark) {
@@ -149,18 +198,15 @@ export async function retokenizeSection(sectionId: string): Promise<void> {
       });
     }
 
-    // Same connection, so this reads the rows just written.
-    const added = [...ambiguousIn(sectionId)].filter((id) => !before.has(id));
-
+    const now = Math.floor(Date.now() / 1000);
     tx.update(sections)
       .set({
         progressSentenceId,
         analyzerId: analyzer.id,
         analyzerVersion: analyzer.version,
-        tokenizedAt: Math.floor(Date.now() / 1000),
-        ...(added.length > 0
-          ? { resolvedAt: null, resolveTotal: section.resolveTotal + added.length }
-          : {}),
+        tokenizedAt: now,
+        resolvedAt: now,
+        grammarIndexedAt: null,
       })
       .where(eq(sections.id, sectionId))
       .run();

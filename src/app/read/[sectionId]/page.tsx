@@ -3,6 +3,8 @@ import { Chapters } from '../../../components/Chapters.tsx';
 import { Reader } from '../../../components/Reader.tsx';
 import { isReadable } from '../../../lib/analysis/drain.ts';
 import { getArticle } from '../../../lib/article.ts';
+import { getReviewSummary, ROUND_LIMIT } from '../../../lib/review/quiz.ts';
+import { unixNow } from '../../../lib/time.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,7 @@ export default async function ReadPage({
   // A book puts the work's name above the chapter's; an article has only the
   // one name and repeating it would read as a mistake.
   const isBook = article.chapters.length > 1;
+  const dueTotal = getReviewSummary(unixNow()).totalDue;
 
   return (
     <main>
@@ -48,6 +51,13 @@ export default async function ReadPage({
         <Chapters chapters={article.chapters} current={article.sectionId} />
       ) : null}
       <Reader article={article} />
+      {dueTotal > 0 ? (
+        <p className="chapter-review-nudge">
+          讀完這一段落了嗎？目前有 {dueTotal > 15 ? '15+' : dueTotal}{' '}
+          個生詞或句型到期，可順手做個{' '}
+          <a href="/review">最多 {ROUND_LIMIT} 題的小複習 →</a>
+        </p>
+      ) : null}
       {isBook ? (
         <Chapters
           chapters={article.chapters}

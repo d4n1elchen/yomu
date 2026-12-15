@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { keepGrammar, releaseGrammar } from '../app/read/actions.ts';
+import type { GrammarSynthesisProposal } from '../lib/grammar/synthesize.ts';
 
 /** One point the sentence contains, as the card shows it. */
 export interface GrammarCard {
@@ -116,6 +117,119 @@ export function GrammarBubble({
   // at once, the way marking a 生詞 does, rather than after a round trip.
   const [overrides, setOverrides] = useState<Record<string, Partial<GrammarCard>>>({});
   const [error, setError] = useState<string | null>(null);
+  const [customFormOpen, setCustomFormOpen] = useState(false);
+  const [customFormInput, setCustomFormInput] = useState('');
+  const [synthState, setSynthState] = useState<
+    | { status: 'idle' }
+    | { status: 'loading'; hintForm: string }
+    | {
+        status: 'preview';
+        proposal: GrammarSynthesisProposal;
+        nameZh: string;
+        glossZh: string;
+        checkedIds: Set<string>;
+      }
+    | { status: 'saving' }
+    | { status: 'saved'; nameZh: string; count: number; pointId: string }
+  >({ status: 'idle' });
+
+  const startSynthesis = async (hintForm: string, hintExplanation?: string) => {
+    const trimmed = hintForm.trim();
+    if (!trimmed) return;
+    setError(null);
+    setSynthState({ status: 'loading', hintForm: trimmed });
+    try {
+      const res = await fetch('/api/grammar/synthesize', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sentenceId,
+          sentenceText: sentence,
+          hintForm: trimmed,
+          hintExplanation,
+        }),
+      });
+      const data = (await res.json()) as GrammarSynthesisProposal & {
+        error?: string;
+      };
+      if (!res.ok || data.error) {
+        setError(data.error ?? '無法分析此句型。');
+        setSynthState({ status: 'idle' });
+        return;
+      }
+      setSynthState({
+        status: 'preview',
+        proposal: data,
+        nameZh: data.nameZh,
+        glossZh: data.glossZh,
+        checkedIds: new Set(data.matches.map((m) => m.sentenceId)),
+      });
+    } catch {
+      setError('連不上伺服器，無法建立新句型。');
+      setSynthState({ status: 'idle' });
+    }
+  };
+
+  const confirmSynthesis = async () => {
+    if (synthState.status !== 'preview') return;
+    const { proposal, nameZh, glossZh, checkedIds } = synthState;
+    if (proposal.existingPointId) {
+      // Point already existed in inventory: refresh sentence cards!
+      setSynthState({ status: 'idle' });
+      state.reanalyse();
+      return;
+    }
+    if (!proposal.pattern) return;
+
+    setSynthState({ status: 'saving' });
+    try {
+      const selected = proposal.matches
+        .filter((m) => checkedIds.has(m.sentenceId))
+        .map((m) => ({
+          sentenceId: m.sentenceId,
+          sentenceRevision: m.sentenceRevision,
+          charStart: m.charStart,
+          charEnd: m.charEnd,
+          surface: m.surface,
+        }));
+
+      const res = await fetch('/api/grammar/synthesize', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          canonicalForm: proposal.canonicalForm,
+          difficulty: proposal.difficulty,
+          nameZh,
+          glossZh,
+          pattern: proposal.pattern,
+          seedSentenceId: sentenceId,
+          occurrences: selected,
+        }),
+      });
+      const data = (await res.json()) as {
+        pointId?: string;
+        savedOccurrences?: number;
+        error?: string;
+      };
+      if (!res.ok || data.error || !data.pointId) {
+        setError(data.error ?? '儲存新句型失敗。');
+        setSynthState({ status: 'idle' });
+        return;
+      }
+      setSynthState({
+        status: 'saved',
+        nameZh,
+        count: data.savedOccurrences ?? selected.length,
+        pointId: data.pointId,
+      });
+      setCustomFormOpen(false);
+      setCustomFormInput('');
+      state.reanalyse();
+    } catch {
+      setError('連不上伺服器，無法儲存新句型。');
+      setSynthState({ status: 'idle' });
+    }
+  };
 
   useEffect(() => {
     if (state.status === 'loading') {
@@ -158,12 +272,21 @@ export function GrammarBubble({
     .filter((point) => !dismissed.has(point.pointId))
     .map((point) => ({ ...point, ...overrides[point.pointId] }));
 
-  if (points.length === 0 && others.length === 0) {
+  if (points.length === 0 && others.length === 0 && !customFormOpen && synthState.status === 'idle') {
     return (
-      <p className="bubble assistant grammar-bubble">
-        <span className="grammar-quiet">這一句沒有可收錄的句型。</span>
-        {redo('重新分析')}
-      </p>
+      <div className="bubble assistant grammar-bubble">
+        <span className="grammar-quiet">這一句沒有自動偵測到可收錄的句型。</span>
+        <div className="grammar-foot">
+          <button
+            type="button"
+            className="grammar-redo"
+            onClick={() => setCustomFormOpen(true)}
+          >
+            ＋ 手動建立句型
+          </button>
+          {redo('重新分析')}
+        </div>
+      </div>
     );
   }
 
@@ -340,19 +463,9 @@ export function GrammarBubble({
 
       {error ? <p className="grammar-error">{error}</p> : null}
 
-      {/*
-        Grammar the model saw that the inventory has no point for. Explained,
-        never addable: an addable one would be an entry the model named, which
-        is the design that produced near-duplicates and was removed.
-      */}
       {others.length > 0 ? (
         <div className="grammar-others">
-          <p className="grammar-lead">其他句型</p>
-          {/*
-            Laid out like the rows above so they read as the same kind of
-            thing, but with nothing to open and nothing to press: 未收錄 sits
-            where ＋ 加入 would be.
-          */}
+          <p className="grammar-lead">其他句型（點擊可編譯規則並回掃全書庫建立索引）</p>
           <ul className="grammar-list">
             {others.map((other) => (
               <li key={`${other.form}-${other.name}`}>
@@ -363,7 +476,14 @@ export function GrammarBubble({
                     </span>
                     <span className="grammar-name">{other.name}</span>
                   </span>
-                  <span className="grammar-add on">未收錄</span>
+                  <button
+                    type="button"
+                    className="grammar-add"
+                    disabled={synthState.status === 'loading' || synthState.status === 'saving'}
+                    onClick={() => void startSynthesis(other.form, other.name)}
+                  >
+                    ＋ 建立索引
+                  </button>
                 </div>
               </li>
             ))}
@@ -371,7 +491,173 @@ export function GrammarBubble({
         </div>
       ) : null}
 
-      <div className="grammar-foot">{redo('重新分析')}</div>
+      {customFormOpen ? (
+        <div className="grammar-synth-box">
+          <p className="grammar-lead">輸入此句出現的新句型（例如：～がち、～ずにはいられない）</p>
+          <div className="grammar-synth-input">
+            <input
+              type="text"
+              value={customFormInput}
+              onChange={(e) => setCustomFormInput(e.target.value)}
+              placeholder="輸入日文句型…"
+              lang="ja"
+            />
+            <button
+              type="button"
+              className="grammar-primary"
+              disabled={!customFormInput.trim() || synthState.status === 'loading'}
+              onClick={() => void startSynthesis(customFormInput)}
+            >
+              分析並掃描書庫
+            </button>
+            <button
+              type="button"
+              className="grammar-secondary"
+              onClick={() => setCustomFormOpen(false)}
+            >
+              取消
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {synthState.status === 'loading' ? (
+        <div className="grammar-synth-box">
+          <p className="thinking">
+            正在為「<span lang="ja">{synthState.hintForm}</span>」編譯斷詞規則並回掃全書庫例句…
+          </p>
+        </div>
+      ) : null}
+
+      {synthState.status === 'preview' ? (
+        <div className="grammar-synth-box">
+          {synthState.proposal.existingPointId ? (
+            <>
+              <p className="grammar-lead">
+                文法庫中已有此句型：{synthState.proposal.nameZh}
+              </p>
+              <p className="grammar-quiet">{synthState.proposal.glossZh}</p>
+              <div className="grammar-actions">
+                <a
+                  className="grammar-primary"
+                  href={`/dictionary/grammar/${encodeURIComponent(synthState.proposal.existingPointId)}`}
+                >
+                  前往文法辭典查看（{synthState.proposal.matches.length} 句）
+                </a>
+                <button
+                  type="button"
+                  className="grammar-secondary"
+                  onClick={() => setSynthState({ status: 'idle' })}
+                >
+                  關閉
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="grammar-lead">
+                新句型預覽（難度 {synthState.proposal.difficulty} · 全書庫命中{' '}
+                {synthState.proposal.matches.length} 句）
+              </p>
+              <label className="synth-field">
+                <span>名稱</span>
+                <input
+                  type="text"
+                  value={synthState.nameZh}
+                  onChange={(e) =>
+                    setSynthState({ ...synthState, nameZh: e.target.value })
+                  }
+                />
+              </label>
+              <label className="synth-field">
+                <span>說明</span>
+                <input
+                  type="text"
+                  value={synthState.glossZh}
+                  onChange={(e) =>
+                    setSynthState({ ...synthState, glossZh: e.target.value })
+                  }
+                />
+              </label>
+              {synthState.proposal.matches.length > 0 ? (
+                <ul className="synth-matches">
+                  {synthState.proposal.matches.slice(0, 40).map((m) => {
+                    const checked = synthState.checkedIds.has(m.sentenceId);
+                    return (
+                      <li key={m.sentenceId}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              const next = new Set(synthState.checkedIds);
+                              if (checked) next.delete(m.sentenceId);
+                              else next.add(m.sentenceId);
+                              setSynthState({ ...synthState, checkedIds: next });
+                            }}
+                          />
+                          <span>
+                            <small className="synth-where">
+                              {m.workTitle}
+                              {m.sectionTitle ? ` · ${m.sectionTitle}` : ''}
+                              {m.isSeed ? '（本句）' : ''}
+                            </small>
+                            <span className="synth-quote" lang="ja">
+                              {m.text.slice(0, m.charStart)}
+                              <mark>{m.text.slice(m.charStart, m.charEnd)}</mark>
+                              {m.text.slice(m.charEnd)}
+                            </span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="grammar-quiet">目前書庫中尚無其他命中句子。</p>
+              )}
+              <div className="grammar-actions">
+                <button
+                  type="button"
+                  className="grammar-primary"
+                  onClick={() => void confirmSynthesis()}
+                >
+                  確認儲存並建立索引（{synthState.checkedIds.size} 句）
+                </button>
+                <button
+                  type="button"
+                  className="grammar-secondary"
+                  onClick={() => setSynthState({ status: 'idle' })}
+                >
+                  取消
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
+
+      {synthState.status === 'saved' ? (
+        <p className="grammar-synth-saved">
+          ✓ 已建立「{synthState.nameZh}」並索引 {synthState.count} 句例句 ·{' '}
+          <a href={`/dictionary/grammar/${encodeURIComponent(synthState.pointId)}`}>
+            查看辭典
+          </a>
+        </p>
+      ) : null}
+
+      <div className="grammar-foot">
+        {!customFormOpen ? (
+          <button
+            type="button"
+            className="grammar-redo"
+            onClick={() => setCustomFormOpen(true)}
+          >
+            ＋ 手動建立句型
+          </button>
+        ) : null}
+        {redo('重新分析')}
+      </div>
     </div>
   );
 }

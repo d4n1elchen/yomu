@@ -43,31 +43,31 @@ test('a confirmed name is one token across the work, read from the book ruby', a
     title: '歌鳥',
     sourceType: 'file',
     sections: [
-      { title: '一', body: '小笛｜千遥《ちはる》が笑った。' },
-      { title: '二', body: '千遥は走った。' },
+      { title: '一', body: '小笛｜燈花《とうか》が笑った。' },
+      { title: '二', body: '燈花は走った。' },
     ],
   });
   const [first, second] = sectionIds as [string, string];
-  assert.ok(surfaces(second).includes('千'), 'split before the name is confirmed');
+  assert.ok(surfaces(second).includes('燈'), 'split before the name is confirmed');
 
   // Confirmed from the second chapter, whose text carries no ruby.
-  const { sections: rebuilt } = await addName(second, '千遥');
+  const { sections: rebuilt } = await addName(second, '燈花');
   assert.equal(rebuilt, 2);
 
   for (const sectionId of [first, second]) {
-    assert.ok(surfaces(sectionId).includes('千遥'));
-    assert.ok(!surfaces(sectionId).includes('千'));
+    assert.ok(surfaces(sectionId).includes('燈花'));
+    assert.ok(!surfaces(sectionId).includes('燈'));
   }
 
   const names = listNames();
   assert.equal(names.length, 1);
-  assert.equal(names[0]!.surface, '千遥');
-  assert.equal(names[0]!.reading, 'チハル');
+  assert.equal(names[0]!.surface, '燈花');
+  assert.equal(names[0]!.reading, 'トウカ');
   assert.equal(names[0]!.occurrences, 2);
 
   // Not vocabulary: never marked in the reader.
   const article = getArticle(second)!;
-  const token = article.sentences[0]!.tokens.find((t) => t.surface === '千遥')!;
+  const token = article.sentences[0]!.tokens.find((t) => t.surface === '燈花')!;
   assert.equal(token.contentWord, false);
   assert.equal(token.entryId, null);
 });
@@ -78,7 +78,7 @@ test('removing a name makes its pieces words again', async () => {
 
   assert.equal(listNames().length, 0);
   const section = db.select({ id: sections.id }).from(sections).where(eq(sections.title, '二')).get()!;
-  assert.ok(surfaces(section.id).includes('千'));
+  assert.ok(surfaces(section.id).includes('燈'));
   // The name's lexeme is kept, like every lexeme, but nothing points at it.
   const lexeme = db.select().from(lexemes).where(eq(lexemes.id, name!.lexemeId)).get();
   assert.ok(lexeme);

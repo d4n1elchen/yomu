@@ -22,33 +22,37 @@ running text and cannot be tapped again.
 
 This is the one idea the rest of the design follows from.
 
-**The analyzer owns segmentation, readings and dictionary forms.** kuromoji with
-IPADIC splits the text, and every reading you see comes from it.
+**The analyzer owns segmentation, readings and dictionary forms.** Official
+`SudachiPy` (`sudachidict_core`, falling back to `kuromoji` only if `.venv` is
+not installed) splits the text, normalizes orthographic variants in context
+(`気がつく` → `付く`, `ホント` → `本当`), annotates colloquial contractions
+(`食べちゃった` → `～ちゃう`), and provides every reading you see.
 
 **The model owns grammar and nuance, and is never asked for a reading.** Every
 model tested invents them — one rendered 窓の外 as まどのはら. The Q&A prompt
 hands the model the analyzer's segmentation and readings as fact and instructs
 it not to produce its own.
 
-The model does exactly two other things, and only one of them gates reading:
+**Chapters are immediately readable upon import.** Per-occurrence dictionary
+matching (`token.dictEntryId`) and surface-orthography difficulty grading
+(`surface_freq` from Jiten's Japanese Fiction + Global corpora, CC BY-SA 4.0)
+run synchronously during import, so kana-usual everyday words (`どこ`, `なる`,
+`ない`) stay plain running text while rare kanji spellings (`何処`, `呑む`) and
+literary vocabulary (`佇む`, `くぐもる`) receive dashed underlines. Marking a
+word `☆ 生詞` gives it a warm solid underline and queues it for 10-question
+context review; marking `✓ 已熟知` hides its underline (with instant undo and
+Dictionary management).
 
-- **Homograph resolution** picks between dictionary entries that nothing in the
-  data can separate — 成る "to become" against 生る "to bear fruit", identical in
-  lemma, reading and grammar, with frequency pointing at the wrong one. This
-  moves which entry a word is filed under, so a chapter is not readable until it
-  finishes. It is about 7% of the model work.
-- **Gloss translation** writes the Chinese on a word card. It moves nothing, so
-  it gates nothing: an article reads fine with JMdict's English until the
-  Chinese lands.
-
-Both run as a background drain that resumes by itself. A grammar question
-abandons whatever the drain has in flight, because the model host serves one
-request at a time.
+In the background, `ensureDraining` indexes full-book bidirectional grammar
+concordance (`文章 <-> 文法辭典`), refines remaining polysemous occurrences in
+context, and translates JMdict senses into Traditional Chinese — yielding
+immediately whenever an interactive question arrives. Off-list grammar patterns
+encountered while reading can be compiled into deterministic `Sudachi Mode A`
+rules (`yomu:*`) in ~1.7 s and scanned across the entire library in milliseconds.
 
 ## Requirements
 
-- **Node 22 or newer.** TypeScript runs in strip-only mode, with no build step
-  for scripts.
+- **Node 22 or newer** and **Python 3.10+** (with `venv`, used by `npm run data:sudachi` to install `SudachiPy` + `SudachiDict-core` into `.venv/`).
 - **[Ollama](https://ollama.com)** reachable over HTTP. The default model list
   is `glm-5.3-flash:cloud` (needs `ollama signin` on that host), falling back
   to `qwen3.8:27b`, which must be pulled. Set `YOMU_LLM_MODELS` to change the
@@ -60,10 +64,13 @@ request at a time.
 
 ```bash
 npm install
+npm run data:sudachi         # installs SudachiPy + SudachiDict-core into .venv/
 cp .env.example .env.local   # then fill in YOMU_OLLAMA_URL
 npm run db:migrate
 npm run data:jmdict          # downloads JMdict, ~118 MB
 npm run db:jmdict            # imports it and links existing words
+npm run data:freq            # downloads Jiten Novel + Global surface frequency CSVs
+npm run db:freq              # imports surface_freq and ranks existing tokens
 npm run data:tsutsuji        # downloads つつじ, the grammar inventory, 1.2 MB
 npm run db:tsutsuji          # imports it
 npm run db:grammar-gloss     # Chinese names for the points (needs the model)
@@ -177,8 +184,11 @@ reach it on `localhost`, and it works.
 | `npm run build` / `start` | production build and server |
 | `npm run db:migrate` | apply Drizzle migrations |
 | `npm run db:generate` | generate one from a schema change |
+| `npm run data:sudachi` | set up `.venv` with `SudachiPy` + `SudachiDict-core` |
 | `npm run data:jmdict` | download JMdict into `data/` |
 | `npm run db:jmdict` | import it and re-link every word |
+| `npm run data:freq` | download Jiten fiction + global surface frequency CSVs |
+| `npm run db:freq` | import `surface_freq` and backfill token ranks |
 | `npm run db:translate` | drain the gloss queue on demand |
 | `npm run data:tsutsuji` | download つつじ into `data/` |
 | `npm run db:tsutsuji` | import it, keeping reviewed glosses |

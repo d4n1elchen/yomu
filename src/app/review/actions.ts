@@ -1,12 +1,13 @@
 'use server';
 
-import { answerGrammarQuestion } from '../../lib/grammar/quiz.ts';
+import { revalidatePath } from 'next/cache';
+import {
+  answerGrammarQuestion,
+  answerVocabQuestion,
+} from '../../lib/review/quiz.ts';
 import { unixNow } from '../../lib/time.ts';
+import { setVocabStatus } from '../../lib/vocab.ts';
 
-/**
- * Grades one answer and reschedules the point. The time is the server's, so a
- * device with a wrong clock cannot push its own reviews around.
- */
 export async function answerGrammar(
   pointId: string,
   chosenId: string,
@@ -20,4 +21,26 @@ export async function answerGrammar(
     return { correct: false };
   }
   return answerGrammarQuestion(pointId, chosenId, unixNow());
+}
+
+export async function answerVocab(
+  lexemeId: string,
+  chosenId: string,
+): Promise<{ correct: boolean; graduated: boolean }> {
+  if (
+    typeof lexemeId !== 'string' ||
+    !lexemeId ||
+    typeof chosenId !== 'string' ||
+    !chosenId
+  ) {
+    return { correct: false, graduated: false };
+  }
+  return answerVocabQuestion(lexemeId, chosenId, unixNow());
+}
+
+export async function graduateReviewVocab(lexemeId: string): Promise<void> {
+  if (typeof lexemeId !== 'string' || !lexemeId) return;
+  setVocabStatus(lexemeId, 'known');
+  revalidatePath('/review');
+  revalidatePath('/dictionary');
 }

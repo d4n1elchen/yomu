@@ -6,7 +6,12 @@ import {
   type GrammarExample,
 } from '../../lib/grammar/library.ts';
 import { addName } from '../../lib/names.ts';
-import { setLearning } from '../../lib/vocab.ts';
+import {
+  creditWordLookup,
+  setLearning,
+  setVocabStatus,
+  type VocabStatus,
+} from '../../lib/vocab.ts';
 
 function isValidGrammarExample(value: unknown): value is GrammarExample {
   if (typeof value !== 'object' || value === null) return false;
@@ -75,6 +80,25 @@ export async function toggleLearning(
     return;
   }
   setLearning(lexemeId, learning);
+}
+
+export async function setWordStatus(
+  lexemeId: string,
+  status: VocabStatus,
+): Promise<void> {
+  if (
+    typeof lexemeId !== 'string' ||
+    !lexemeId ||
+    (status !== 'none' && status !== 'learning' && status !== 'known')
+  ) {
+    return;
+  }
+  setVocabStatus(lexemeId, status);
+}
+
+export async function recordWordLookup(lexemeId: string): Promise<void> {
+  if (typeof lexemeId !== 'string' || !lexemeId) return;
+  creditWordLookup(lexemeId);
 }
 
 /**

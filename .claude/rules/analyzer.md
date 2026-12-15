@@ -7,7 +7,15 @@ paths:
 
 # Analyzer pitfalls
 
-**Never trust kuromoji's `word_position`.** It counts code points, not UTF-16
+**Sudachi (`sudachi.ts` + `scripts/sudachi-worker.py`) is the primary analyzer**,
+projecting UniDic 6-tuple POS onto IPADIC-compatible fields so sentence
+segmentation, JMdict POS narrowing, and つつじ's `connectID` table reach 99%
+candidate coverage while preserving Sudachi's modern lexicon and contextual
+`normalizedForm` (`気がつく` → `付く`, `ホント` → `本当`). Bump `version` in
+`src/lib/analyzer/sudachi.ts` whenever stored text would segment differently so
+`npm run db:retokenize` rebuilds stale sections.
+
+**Never trust kuromoji's `word_position`** (in the fallback `kuromoji.ts`). It counts code points, not UTF-16
 units, so one rare kanji (𠮷, 𩸽) or emoji slid every later offset. Worse, the
 tokenizer splits its input after each 、 and 。 and places the next piece at the
 *start* of the previous piece's last token: when an unknown symbol groups with
