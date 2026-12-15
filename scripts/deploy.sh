@@ -124,7 +124,7 @@ Environment=NODE_ENV=production
 # The login gate. APP_AUTH=1 means this unit is serving other people, so a
 # missing or malformed credential file is refused (503) instead of silently
 # letting everyone in; APP_AUTH_STATE is the credential file, which
-# `hermes-auth set yomu` writes. Read by src/proxy.ts on every request, so a
+# 'hermes-auth set yomu' writes. Read by src/proxy.ts on every request, so a
 # password change needs no restart.
 Environment=APP_AUTH=1
 Environment=APP_AUTH_STATE=%h/.config/hermes-auth/yomu.json
