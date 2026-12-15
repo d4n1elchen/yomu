@@ -80,7 +80,9 @@ export function Reader({
     lemma: string;
     previousStatus: VocabStatus;
   } | null>(null);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [asking, setAsking] = useState<AskTarget | null>(null);
   const askingRef = useRef(asking);
   askingRef.current = asking;
@@ -242,9 +244,28 @@ export function Reader({
     () => () => {
       if (closeTimer.current) clearTimeout(closeTimer.current);
       if (undoTimer.current) clearTimeout(undoTimer.current);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
     },
     [],
   );
+
+  // Dismiss open WordCard on mobile/touch when tapping anywhere outside the
+  // card and outside another marked token (tapping another marked token lets
+  // `onSelectToken` switch straight to that word's card).
+  const wordOpen = word !== null;
+  useEffect(() => {
+    if (!wordOpen) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (target.closest('.word-card') || target.closest('.token.marked')) {
+        return;
+      }
+      setWord(null);
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', onOutsidePointerDown);
+  }, [wordOpen]);
 
   const hold = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -360,6 +381,15 @@ export function Reader({
     const sentence = article.sentences.find((s) => s.id === sentenceId);
     if (!sentence) return;
 
+    if (offline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      hold();
+      setWord(null);
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      setOfflineNotice('離線模式下無法使用文法問答');
+      noticeTimer.current = setTimeout(() => setOfflineNotice(null), 2500);
+      return;
+    }
+
     const rect = element.getBoundingClientRect();
     setAsking({
       sentenceId,
@@ -459,12 +489,16 @@ export function Reader({
 
       {undoToast ? (
         <div className="known-toast" role="status" aria-live="polite">
-          <span>
+          <span className="known-toast-text">
             已將「<span lang="ja">{undoToast.lemma}</span>」標為熟知並隱藏底線
           </span>
           <button type="button" onClick={onUndoKnown}>
             復原
           </button>
+        </div>
+      ) : offlineNotice ? (
+        <div className="known-toast" role="status" aria-live="polite">
+          <span className="known-toast-text">{offlineNotice}</span>
         </div>
       ) : null}
     </>

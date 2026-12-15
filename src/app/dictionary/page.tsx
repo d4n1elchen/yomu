@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { after } from 'next/server';
 import { AnalysisPoller } from '../../components/AnalysisPoller.tsx';
 import { EdrdgNotice } from '../../components/EdrdgNotice.tsx';
@@ -13,6 +14,10 @@ import { toHiragana } from '../../lib/text/kana.ts';
 import { posLabel } from '../../lib/text/pos.ts';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: '辭典',
+};
 
 export default async function DictionaryPage({
   searchParams,
@@ -158,7 +163,7 @@ export default async function DictionaryPage({
         <button type="submit">搜尋</button>
       </form>
 
-      <nav className="facets">
+      <nav className="facets" aria-label="辭典分類">
         <a
           className={
             pos || learning || known || showNames || showGrammar ? '' : 'active'
@@ -213,7 +218,7 @@ export default async function DictionaryPage({
 
       {showGrammar ? (
         <>
-          <div className="sub-facets">
+          <nav className="sub-facets" aria-label="文法檢索範圍">
             <a
               className={grammarScope === 'all' ? 'active' : ''}
               href={`/dictionary?grammar=1&scope=all${q ? `&q=${encodeURIComponent(q)}` : ''}`}
@@ -226,7 +231,7 @@ export default async function DictionaryPage({
             >
               已收藏（複習） <span className="count">{keptGrammar.length}</span>
             </a>
-          </div>
+          </nav>
 
           {displayedGrammar.length === 0 ? (
             <p className="empty">

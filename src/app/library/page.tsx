@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { after } from 'next/server';
 import { AnalysisPoller } from '../../components/AnalysisPoller.tsx';
 import { DeleteArticle } from '../../components/DeleteArticle.tsx';
@@ -7,6 +8,10 @@ import { listArticles } from '../../lib/article.ts';
 import { relativeTime } from '../../lib/time.ts';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: '文章庫',
+};
 
 export default function LibraryPage() {
   const articles = listArticles();

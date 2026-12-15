@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { TsutsujiNotice } from '../../../../components/TsutsujiNotice.tsx';
 import { examplesOf, isKept, keptPoints } from '../../../../lib/grammar/library.ts';
@@ -8,6 +9,19 @@ import {
 } from '../../actions.ts';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ pointId: string }>;
+}): Promise<Metadata> {
+  const { pointId: rawPointId } = await params;
+  const pointId = decodeURIComponent(rawPointId);
+  const point = loadGrammar().point(pointId);
+  return {
+    title: point ? `～${point.base} · 文法` : '文法',
+  };
+}
 
 export default async function GrammarPointPage({
   params,

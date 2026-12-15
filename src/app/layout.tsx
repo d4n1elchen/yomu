@@ -4,7 +4,10 @@ import { SiteHeader } from '../components/SiteHeader.tsx';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Yomu',
+  title: {
+    default: 'Yomu — 読む',
+    template: '%s · Yomu',
+  },
   description: '讀日文，累積自己的文章庫與辭典。',
   icons: {
     icon: [
@@ -33,15 +36,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  /**
-   * The paper ground, so the status bar and the page are one surface in a
-   * standalone window rather than a white strip above a cream page.
-   *
-   * Not media-varied on purpose: there is no dark mode here, and `color-scheme:
-   * light` in globals.css is what keeps a dark-set OS from painting form
-   * controls out from under the design.
-   */
   themeColor: '#fbfaf7',
+  viewportFit: 'cover',
 };
 
 export default function RootLayout({

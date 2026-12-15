@@ -136,7 +136,10 @@ export default function OfflinePage() {
                     ) : null}
                   </span>
                   <span className="last">{chapter.sentenceCount} 個句子</span>
-                  <span className="num">{chapter.vocabCount}</span>
+                  <span className="num">
+                    {chapter.vocabCount}
+                    <span className="unit"> 詞</span>
+                  </span>
                 </a>
                 <button
                   type="button"

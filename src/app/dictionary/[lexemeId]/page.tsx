@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { EdrdgNotice } from '../../../components/EdrdgNotice.tsx';
 import { getDictionaryEntry } from '../../../lib/dictionary.ts';
@@ -6,6 +7,18 @@ import { posLabel } from '../../../lib/text/pos.ts';
 import { updateDictionaryWordStatus } from '../actions.ts';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ lexemeId: string }>;
+}): Promise<Metadata> {
+  const { lexemeId } = await params;
+  const detail = getDictionaryEntry(lexemeId);
+  return {
+    title: detail ? `${detail.entry.lemma} · 辭典` : '辭典',
+  };
+}
 
 export default async function DictionaryEntryPage({
   params,
@@ -152,7 +165,7 @@ export default async function DictionaryEntryPage({
 
       <h2 className="section-label">{`${filteredOccurrences.length} 次出現`}</h2>
       {spellings.length > 1 ? (
-        <div className="sub-facets">
+        <nav className="sub-facets" aria-label="寫法篩選">
           <a
             className={!spellingFilter ? 'active' : ''}
             href={`/dictionary/${entry.id}`}
@@ -169,7 +182,7 @@ export default async function DictionaryEntryPage({
               {sp.form} <span className="count">{sp.count}</span>
             </a>
           ))}
-        </div>
+        </nav>
       ) : null}
 
       {filteredOccurrences.length === 0 ? (

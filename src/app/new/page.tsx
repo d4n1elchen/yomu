@@ -1,7 +1,12 @@
+import type { Metadata } from 'next';
 import { EpubForm } from '../../components/EpubForm.tsx';
 import { ImportForm } from '../../components/ImportForm.tsx';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: '新增文章',
+};
 
 /** Adding an article is a page, not a dialog and not part of the Library. */
 export default function NewArticlePage() {

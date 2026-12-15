@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound, redirect } from 'next/navigation';
 import { Chapters } from '../../../components/Chapters.tsx';
 import { Reader } from '../../../components/Reader.tsx';
@@ -7,6 +8,21 @@ import { getReviewSummary, ROUND_LIMIT } from '../../../lib/review/quiz.ts';
 import { unixNow } from '../../../lib/time.ts';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ sectionId: string }>;
+}): Promise<Metadata> {
+  const { sectionId } = await params;
+  const article = getArticle(sectionId);
+  if (!article) return { title: '閱讀' };
+  const title =
+    article.sectionTitle && article.sectionTitle !== article.workTitle
+      ? `${article.sectionTitle} · ${article.workTitle}`
+      : article.workTitle;
+  return { title };
+}
 
 export default async function ReadPage({
   params,

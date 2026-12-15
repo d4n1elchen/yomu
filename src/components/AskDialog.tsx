@@ -60,6 +60,26 @@ export function AskDialog({
   useEffect(() => () => abort.current?.abort(), []);
   useEscapeKey(onClose);
 
+  // Move programmatic focus to the dialog container on open (without popping
+  // the mobile virtual keyboard) and allow outside-tap dismissal when idle.
+  useEffect(() => {
+    cardRef.current?.focus({ preventScroll: true });
+  }, [cardRef]);
+
+  const pending = streaming !== null;
+
+  useEffect(() => {
+    if (pending) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && !cardRef.current?.contains(target)) {
+        onClose();
+      }
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', onOutsidePointerDown);
+  }, [cardRef, onClose, pending]);
+
   // Keep the newest bubble in view as the answer grows. Not when the grammar
   // arrives: it is the first message, and scrolling to the greeting under it
   // would push the top of a long list out of sight.
@@ -67,8 +87,6 @@ export function AskDialog({
     const thread = threadRef.current;
     if (thread) thread.scrollTop = thread.scrollHeight;
   }, [turns, streaming]);
-
-  const pending = streaming !== null;
 
   async function send(text: string) {
     const question = text.trim();
@@ -143,6 +161,7 @@ export function AskDialog({
       className="ask-card"
       role="dialog"
       aria-label="關於這一句的問答"
+      tabIndex={-1}
       ref={cardRef}
       style={anchorStyle(target.rect)}
     >

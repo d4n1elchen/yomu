@@ -17,7 +17,7 @@
  * Bump CACHE when the shell list changes; activate deletes every other cache.
  */
 
-const CACHE = 'yomu-shell-v2';
+const CACHE = 'yomu-shell-v3';
 
 /**
  * Re-wrap a response so it can be replayed later.
@@ -113,6 +113,25 @@ self.addEventListener('activate', (event) => {
         if (name !== CACHE) await caches.delete(name);
       }
       await self.clients.claim();
+    })(),
+  );
+});
+
+// Refreshes the cached `/offline` HTML and its hashed `/_next/static/` chunks
+// in the background when the online app boots after a deploy, even when `sw.js`
+// itself did not change bytes.
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== 'REFRESH_SHELL') return;
+  event.waitUntil(
+    (async () => {
+      try {
+        const response = await fetch(new Request('/offline', { cache: 'reload' }));
+        if (!response.ok) return;
+        const cache = await caches.open(CACHE);
+        await storeOfflineShell(cache, response);
+      } catch {
+        // Offline or transient network drop: keep existing cached shell.
+      }
     })(),
   );
 });

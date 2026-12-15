@@ -37,7 +37,15 @@ export function ServiceWorker() {
     // LAN address this is false and the call would throw; localhost is exempt.
     if (!window.isSecureContext) return;
 
-    void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    void navigator.serviceWorker
+      .register('/sw.js')
+      .then((reg) => {
+        if (!navigator.onLine) return;
+        void reg.update().catch(() => {});
+        const target = reg.active ?? navigator.serviceWorker.controller;
+        target?.postMessage({ type: 'REFRESH_SHELL' });
+      })
+      .catch(() => {});
   }, []);
 
   return null;

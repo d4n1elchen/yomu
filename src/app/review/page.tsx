@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { EdrdgNotice } from '../../components/EdrdgNotice.tsx';
 import { ReviewCard } from '../../components/ReviewCard.tsx';
 import { TsutsujiNotice } from '../../components/TsutsujiNotice.tsx';
@@ -9,6 +10,10 @@ import {
 import { unixNow } from '../../lib/time.ts';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: '複習',
+};
 
 export default async function ReviewPage() {
   const now = unixNow();

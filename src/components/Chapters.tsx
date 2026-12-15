@@ -1,5 +1,17 @@
-import { sectionLabel, type ArticleChapter } from '../lib/article.ts';
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import type { ArticleChapter } from '../lib/article.ts';
 import { DownloadChapter } from './DownloadChapter.tsx';
+import { useEscapeKey } from './useCardAnchor.ts';
+
+function formatSectionLabel(
+  chapterTitle: string | null,
+  title: string | null,
+): string | null {
+  if (chapterTitle === null) return title;
+  return title === null ? chapterTitle : `${chapterTitle}（${title}）`;
+}
 
 /**
  * Chapter navigation for a work with more than one section.
@@ -32,6 +44,27 @@ export function Chapters({
   current: string;
   placement?: 'head' | 'foot';
 }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+
+  const closeMenu = () => {
+    if (detailsRef.current) detailsRef.current.open = false;
+    setIsOpen(false);
+  };
+
+  useEscapeKey(closeMenu, isOpen);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!detailsRef.current?.contains(event.target as Node)) {
+        closeMenu();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [isOpen]);
+
   const titles = new Map(chapters.map((chapter) => [chapter.sectionId, chapter.title]));
   const headings = new Set(chapters.map((chapter) => chapter.parentId ?? null));
   const tops = chapters.filter((chapter) => !chapter.parentId);
@@ -46,7 +79,7 @@ export function Chapters({
   // column of bare `１ ２ ３` under a heading read as a list of nothing.
   const label = (chapter: ArticleChapter) =>
     chapter.parentId
-      ? (sectionLabel(titles.get(chapter.parentId) ?? '', chapter.title ?? '') ?? '')
+      ? (formatSectionLabel(titles.get(chapter.parentId) ?? '', chapter.title ?? '') ?? '')
       : topLabel(chapter);
 
   if (placement === 'foot') {
@@ -117,7 +150,11 @@ export function Chapters({
   };
 
   return (
-    <details className="chapters">
+    <details
+      className="chapters"
+      ref={detailsRef}
+      onToggle={(event) => setIsOpen(event.currentTarget.open)}
+    >
       <summary>
         目次
         <span className="position">
