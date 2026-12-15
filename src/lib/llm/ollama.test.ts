@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeCause } from './ollama.ts';
+import { describeCause, thinkSetting } from './ollama.ts';
 
 /** What undici throws when a connection never lands: the reason is one level down. */
 const fetchFailed = (code: string) => {
@@ -37,4 +37,15 @@ test('falls back to the error itself when there is no cause at all', () => {
 test('survives something that is not an Error', () => {
   assert.equal(describeCause('boom'), 'boom');
   assert.equal(describeCause(null), 'null');
+});
+
+test('selects compatible think settings across local and cloud model families', () => {
+  assert.equal(thinkSetting('qwen3.8:27b'), false);
+  assert.equal(thinkSetting('gemma4:26b-a4b'), false);
+  assert.equal(thinkSetting('gemma4:31b-cloud'), false);
+  assert.equal(thinkSetting('gemma4:cloud'), false);
+  assert.equal(thinkSetting('glm-5.4:cloud'), 'low');
+  assert.equal(thinkSetting('deepseek-v4.1-flash:1017-cloud'), 'low');
+  assert.equal(thinkSetting('gpt-oss:20b'), 'low');
+  assert.equal(thinkSetting('qwen4:35b-a3b-8k'), 'low');
 });

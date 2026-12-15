@@ -47,10 +47,27 @@ export function describeCause(error: unknown): string {
  * the app). `'low'` is what it does well with, measured on the same question:
  * first word at 0.9 s, done in 3.9 s, no reasoning in the text.
  */
+/**
+ * How much private reasoning to ask a model for -- which the reader never sees
+ * but still waits for.
+ *
+ * - Gemma 4 (`gemma4:*`, local or cloud) only accepts boolean `think` (`false`/`true`)
+ *   and is fast and clean with `false`.
+ * - `qwen3.8` / `qwen3.5` honour `think: false` cleanly.
+ * - `qwen4` leaks Simplified/Hangul tokens when `think: false`, and cleans up at `'low'`.
+ * - `gpt-oss` only accepts `'low' | 'medium' | 'high'`.
+ * - Cloud reasoning models (`:cloud` / `-cloud`, e.g. `glm-5.4:cloud`, `glm-5.3-flash:cloud`)
+ *   answer quickly without dumping reasoning into prose when set to `'low'`.
+ */
 export function thinkSetting(model: string): false | 'low' {
-  return model.endsWith(':cloud') || /^gpt-oss(?::|$)/i.test(model)
-    ? 'low'
-    : false;
+  if (/^gemma4(?::|$)/i.test(model)) return false;
+  if (
+    /(?:[:\-]cloud)$/i.test(model) ||
+    /^(?:gpt-oss|qwen4)(?::|$)/i.test(model)
+  ) {
+    return 'low';
+  }
+  return false;
 }
 
 export function createOllamaProvider(options: {
