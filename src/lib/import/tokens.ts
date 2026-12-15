@@ -130,8 +130,3 @@ export function writeSentenceTokens(
     tx.insert(tokens).values(rows.slice(i, i + 200)).run();
   }
 }
-
-/** Removes a sentence's tokens ahead of re-deriving them. */
-export function clearSentenceTokens(tx: Tx, sentenceId: string): void {
-  tx.delete(tokens).where(eq(tokens.sentenceId, sentenceId)).run();
-}

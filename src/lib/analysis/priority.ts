@@ -28,14 +28,21 @@
  * trade for a reader watching a spinner.
  */
 
-let inFlight = 0;
-
 /**
- * Aborts the background request currently in flight, when there is one. A single
- * slot rather than a set: the drain is strictly sequential and never has two
- * outstanding.
+ * Parked on `globalThis` so a Next dev reload does not detach an in-flight
+ * background abort handle from a newly arrived interactive request.
  */
-let abortBackground: (() => void) | null = null;
+const globalForPriority = globalThis as typeof globalThis & {
+  yomuPriority?: {
+    inFlight: number;
+    abortBackground: (() => void) | null;
+  };
+};
+
+const state = (globalForPriority.yomuPriority ??= {
+  inFlight: 0,
+  abortBackground: null,
+});
 
 /** How often a waiting drain re-checks. Short enough to resume promptly once the
  *  answer is done, long enough not to spin. */
@@ -58,27 +65,27 @@ const MAX_WAIT_MS = 60_000;
  * leave the drain permanently convinced nobody is waiting.
  */
 export function beginInteractive(): () => void {
-  inFlight += 1;
+  state.inFlight += 1;
   // Stand aside now rather than at the end of the current entry -- that entry is
   // the whole of the delay a reader feels.
-  abortBackground?.();
+  state.abortBackground?.();
   let released = false;
   return () => {
     if (released) return;
     released = true;
-    inFlight -= 1;
+    state.inFlight -= 1;
   };
 }
 
 /** Whether a reader is currently waiting on the model. */
 export function interactiveInFlight(): boolean {
-  return inFlight > 0;
+  return state.inFlight > 0;
 }
 
 /** Waits until no interactive request is running, or the cap expires. */
 export async function yieldToInteractive(): Promise<void> {
   const until = Date.now() + MAX_WAIT_MS;
-  while (inFlight > 0 && Date.now() < until) {
+  while (state.inFlight > 0 && Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }
@@ -90,9 +97,9 @@ export async function yieldToInteractive(): Promise<void> {
  * late unregister cannot detach the abort of a request that started after it.
  */
 export function registerBackgroundRequest(abort: () => void): () => void {
-  abortBackground = abort;
+  state.abortBackground = abort;
   return () => {
-    if (abortBackground === abort) abortBackground = null;
+    if (state.abortBackground === abort) state.abortBackground = null;
   };
 }
 
@@ -105,7 +112,7 @@ export async function runAbortable<T>(
   work: (signal: AbortSignal) => Promise<T>,
 ): Promise<{ value: T } | null> {
   // Do not even start if a question is already open.
-  if (inFlight > 0) return null;
+  if (state.inFlight > 0) return null;
 
   const controller = new AbortController();
   const unregister = registerBackgroundRequest(() => controller.abort());
@@ -121,6 +128,6 @@ export async function runAbortable<T>(
 
 /** Test seam: drops any outstanding count. Never call this from app code. */
 export function resetInteractiveForTests(): void {
-  inFlight = 0;
-  abortBackground = null;
+  state.inFlight = 0;
+  state.abortBackground = null;
 }

@@ -14,6 +14,7 @@
  * parts since, or a file that is not quite the one imported.
  */
 
+import './env.ts';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { readFileSync } from 'node:fs';
 import { db, sqlite } from '../src/db/client.ts';

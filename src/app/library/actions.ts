@@ -12,7 +12,7 @@ import { deleteWork } from '../../lib/article.ts';
  * tally for text that no longer exists would be the one visibly wrong thing.
  */
 export async function deleteArticle(workId: string): Promise<void> {
-  if (!workId) return;
+  if (typeof workId !== 'string' || !workId) return;
   deleteWork(workId);
   revalidatePath('/library');
   revalidatePath('/dictionary');

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, like, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { db } from '../db/client.ts';
 // A cycle -- article.ts counts words with `contentWord` from here -- but both
@@ -6,7 +6,7 @@ import { db } from '../db/client.ts';
 import { sectionLabel } from './article.ts';
 import { matchCandidates } from './dict/match.ts';
 import { NAME_DICTIONARY } from './text/names.ts';
-import { learningGroupKeys } from './vocab.ts';
+import { groupMembers as lexemeGroupMembers, learningGroupKeys } from './vocab.ts';
 import {
   dictEntries,
   dictSenses,
@@ -144,14 +144,6 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
   const limit = query.limit ?? 300;
   const where = filters(query);
 
-  const scope = () =>
-    db
-      .select()
-      .from(lexemes)
-      .innerJoin(tokens, eq(tokens.lexemeId, lexemes.id))
-      .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-      .innerJoin(sections, eq(sections.id, sentences.sectionId));
-
   const groups = db
     .select({
       groupId: sql<string>`${wordGroup}`.as('group_id'),
@@ -189,7 +181,6 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
           .from(lexemes)
           .innerJoin(tokens, eq(tokens.lexemeId, lexemes.id))
           .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-          .innerJoin(sections, eq(sections.id, sentences.sectionId))
           .where(and(where, sql`${wordGroup} in ${groupIds}`))
           .groupBy(lexemes.id)
           .all();
@@ -208,16 +199,20 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
     }
   }
 
-  // Distinct surfaces, fetched separately rather than with GROUP_CONCAT so
-  // that a form containing a comma cannot corrupt the split.
-  const formRows = db
-    .selectDistinct({ lexemeId: tokens.lexemeId, surface: tokens.surface })
-    .from(tokens)
-    .innerJoin(lexemes, eq(lexemes.id, tokens.lexemeId))
-    .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-    .innerJoin(sections, eq(sections.id, sentences.sectionId))
-    .where(where)
-    .all();
+  // Distinct surfaces for the displayed page's lexemes, fetched separately
+  // rather than with GROUP_CONCAT so a form containing a comma cannot corrupt
+  // the split.
+  const memberIds = [...groupOfLexeme.keys()];
+  const formRows =
+    memberIds.length === 0
+      ? []
+      : db
+          .selectDistinct({ lexemeId: tokens.lexemeId, surface: tokens.surface })
+          .from(tokens)
+          .innerJoin(lexemes, eq(lexemes.id, tokens.lexemeId))
+          .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
+          .where(and(where, inArray(tokens.lexemeId, memberIds)))
+          .all();
 
   const formsByGroup = new Map<string, Set<string>>();
   for (const row of formRows) {
@@ -233,7 +228,6 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
     .from(lexemes)
     .innerJoin(tokens, eq(tokens.lexemeId, lexemes.id))
     .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-    .innerJoin(sections, eq(sections.id, sentences.sectionId))
     .where(where)
     .get();
 
@@ -245,7 +239,6 @@ export function listDictionary(query: DictionaryQuery = {}): DictionaryPage {
     .from(lexemes)
     .innerJoin(tokens, eq(tokens.lexemeId, lexemes.id))
     .innerJoin(sentences, eq(sentences.id, tokens.sentenceId))
-    .innerJoin(sections, eq(sections.id, sentences.sectionId))
     .where(filters(query, { ignorePos: true }))
     .groupBy(lexemes.pos)
     .orderBy(desc(sql`count`))
@@ -477,16 +470,7 @@ export function getDictionaryEntry(
 
   // Every lexeme the listing folded into this row, so the occurrence list and
   // the count on the row cannot disagree.
-  const groupMembers = db
-    .select({ id: lexemes.id })
-    .from(lexemes)
-    .where(
-      row.entryId === null
-        ? eq(lexemes.id, lexemeId)
-        : eq(lexemes.dictEntryId, row.entryId),
-    )
-    .all()
-    .map((member) => member.id);
+  const groupMembers = lexemeGroupMembers(lexemeId);
 
   const parent = alias(sections, 'parent');
   const occurrences = db

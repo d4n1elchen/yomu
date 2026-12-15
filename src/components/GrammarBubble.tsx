@@ -75,9 +75,9 @@ export function useSentenceGrammar(sentenceId: string): SentenceGrammar {
           return;
         }
         setState({ status: 'ready', reply: (await response.json()) as GrammarReply });
-      } catch (cause) {
+      } catch {
         // Aborting is this component going away, not a failure to report.
-        if ((cause as Error).name === 'AbortError') return;
+        if (controller.signal.aborted) return;
         setState({ status: 'failed' });
       }
     })();
@@ -116,6 +116,14 @@ export function GrammarBubble({
   // at once, the way marking a 生詞 does, rather than after a round trip.
   const [overrides, setOverrides] = useState<Record<string, Partial<GrammarCard>>>({});
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (state.status === 'loading') {
+      setOverrides({});
+      setOpen(null);
+      setError(null);
+    }
+  }, [state.status]);
 
   if (state.status === 'loading') {
     return (
@@ -159,6 +167,19 @@ export function GrammarBubble({
     );
   }
 
+  const restoreOverride = (
+    pointId: string,
+    before: Partial<GrammarCard> | undefined,
+  ) => {
+    setOverrides((all) => {
+      if (before === undefined) {
+        const { [pointId]: _, ...rest } = all;
+        return rest;
+      }
+      return { ...all, [pointId]: before };
+    });
+  };
+
   const keep = async (point: GrammarCard) => {
     setError(null);
     const before = overrides[point.pointId];
@@ -179,20 +200,22 @@ export function GrammarBubble({
       surface: point.surface,
     }).catch(() => ({ error: '連不上伺服器，無法加入文法庫。' }));
     if (problem) {
-      setOverrides((all) => ({ ...all, [point.pointId]: before ?? {} }));
+      restoreOverride(point.pointId, before);
       setError(problem);
     }
   };
 
   const release = async (point: GrammarCard) => {
     setError(null);
+    const before = overrides[point.pointId];
     setOverrides((all) => ({
       ...all,
       [point.pointId]: { kept: false, thisSentence: false, examples: 0 },
     }));
-    await releaseGrammar(point.pointId).catch(() =>
-      setError('連不上伺服器，無法移出文法庫。'),
-    );
+    await releaseGrammar(point.pointId).catch(() => {
+      restoreOverride(point.pointId, before);
+      setError('連不上伺服器，無法移出文法庫。');
+    });
   };
 
   return (

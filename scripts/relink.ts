@@ -15,6 +15,7 @@
  * resolver change improves picks is only knowable by reading what it moved.
  */
 
+import './env.ts';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { db, sqlite } from '../src/db/client.ts';
 import { dictEntries, lexemes, sentences, tokens } from '../src/db/schema.ts';

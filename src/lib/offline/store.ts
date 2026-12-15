@@ -70,37 +70,57 @@ function open(): Promise<IDBDatabase> {
         db.createObjectStore(SUMMARIES, { keyPath: 'sectionId' });
       }
     };
-    opening.onsuccess = () => resolve(opening.result);
+    opening.onblocked = () => {
+      reject(new Error('IndexedDB 被另一個分頁鎖住，請關閉其他分頁後再試。'));
+    };
+    opening.onsuccess = () => {
+      const db = opening.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
     opening.onerror = () => reject(opening.error);
   });
 }
 
-function commit(db: IDBDatabase, tx: IDBTransaction): Promise<void> {
+function commit(tx: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
-    tx.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    tx.onerror = () => {
-      db.close();
-      reject(tx.error);
-    };
-    tx.onabort = () => {
-      db.close();
-      reject(tx.error ?? new Error('IndexedDB 交易被中止。'));
-    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB 交易被中止。'));
   });
+}
+
+async function withTx<T>(
+  stores: string | string[],
+  mode: IDBTransactionMode,
+  run: (tx: IDBTransaction) => T | Promise<T>,
+): Promise<T> {
+  const db = await open();
+  try {
+    const tx = db.transaction(stores, mode);
+    const done = commit(tx);
+    const result = await run(tx);
+    await done;
+    return result;
+  } finally {
+    db.close();
+  }
 }
 
 export function isSupported(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
+let persistRequested = false;
+
 export async function saveChapter(article: Article): Promise<OfflineChapter> {
   // Asked once, on the first download. Without it a browser under disk pressure
   // may evict the whole database, and a downloaded novel is exactly the thing
   // you would not want silently discarded.
-  await navigator.storage?.persist?.().catch(() => false);
+  if (!persistRequested) {
+    persistRequested = true;
+    await navigator.storage?.persist?.().catch(() => false);
+  }
 
   const summary: OfflineChapter = {
     sectionId: article.sectionId,
@@ -114,22 +134,20 @@ export async function saveChapter(article: Article): Promise<OfflineChapter> {
     progressSentenceId: article.progressSentenceId ?? null,
   };
 
-  const db = await open();
-  const tx = db.transaction([CHAPTERS, SUMMARIES], 'readwrite');
-  tx.objectStore(CHAPTERS).put({ ...summary, article } satisfies StoredChapter);
-  tx.objectStore(SUMMARIES).put(summary);
-  await commit(db, tx);
+  await withTx([CHAPTERS, SUMMARIES], 'readwrite', (tx) => {
+    tx.objectStore(CHAPTERS).put({ ...summary, article } satisfies StoredChapter);
+    tx.objectStore(SUMMARIES).put(summary);
+  });
   return summary;
 }
 
 export async function loadChapter(sectionId: string): Promise<Article | null> {
-  const db = await open();
-  const tx = db.transaction([CHAPTERS, SUMMARIES], 'readonly');
-  const [stored, summary] = await Promise.all([
-    request<StoredChapter | undefined>(tx.objectStore(CHAPTERS).get(sectionId)),
-    request<OfflineChapter | undefined>(tx.objectStore(SUMMARIES).get(sectionId)),
-  ]);
-  await commit(db, tx);
+  const [stored, summary] = await withTx([CHAPTERS, SUMMARIES], 'readonly', (tx) =>
+    Promise.all([
+      request<StoredChapter | undefined>(tx.objectStore(CHAPTERS).get(sectionId)),
+      request<OfflineChapter | undefined>(tx.objectStore(SUMMARIES).get(sectionId)),
+    ]),
+  );
   if (!stored) return null;
   // The copy's own position is where you were when you downloaded it; the
   // summary's is where you have read to since, on or off the network.
@@ -154,31 +172,28 @@ export async function rememberProgress(
   sectionId: string,
   sentenceId: string,
 ): Promise<void> {
-  const db = await open();
-  const tx = db.transaction(SUMMARIES, 'readwrite');
-  const store = tx.objectStore(SUMMARIES);
-  const lookup = store.get(sectionId);
-  lookup.onsuccess = () => {
-    const summary = lookup.result as OfflineChapter | undefined;
-    if (summary) store.put({ ...summary, progressSentenceId: sentenceId });
-  };
-  await commit(db, tx);
+  await withTx(SUMMARIES, 'readwrite', (tx) => {
+    const store = tx.objectStore(SUMMARIES);
+    const lookup = store.get(sectionId);
+    lookup.onsuccess = () => {
+      const summary = lookup.result as OfflineChapter | undefined;
+      if (summary) store.put({ ...summary, progressSentenceId: sentenceId });
+    };
+  });
 }
 
 /** Newest first, which is the order you would look for something you just saved. */
 export async function listChapters(): Promise<OfflineChapter[]> {
-  const db = await open();
-  const tx = db.transaction(SUMMARIES, 'readonly');
-  const all = await request<OfflineChapter[]>(tx.objectStore(SUMMARIES).getAll());
-  await commit(db, tx);
+  const all = await withTx(SUMMARIES, 'readonly', (tx) =>
+    request<OfflineChapter[]>(tx.objectStore(SUMMARIES).getAll()),
+  );
   return all.sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export async function storedIds(): Promise<Set<string>> {
-  const db = await open();
-  const tx = db.transaction(SUMMARIES, 'readonly');
-  const keys = await request<IDBValidKey[]>(tx.objectStore(SUMMARIES).getAllKeys());
-  await commit(db, tx);
+  const keys = await withTx(SUMMARIES, 'readonly', (tx) =>
+    request<IDBValidKey[]>(tx.objectStore(SUMMARIES).getAllKeys()),
+  );
   return new Set(keys.map(String));
 }
 
@@ -199,20 +214,18 @@ export async function deleteWorkChapters(workId: string): Promise<number> {
   const mine = (await listChapters()).filter((c) => c.workId === workId);
   if (mine.length === 0) return 0;
 
-  const db = await open();
-  const tx = db.transaction([CHAPTERS, SUMMARIES], 'readwrite');
-  for (const chapter of mine) {
-    tx.objectStore(CHAPTERS).delete(chapter.sectionId);
-    tx.objectStore(SUMMARIES).delete(chapter.sectionId);
-  }
-  await commit(db, tx);
+  await withTx([CHAPTERS, SUMMARIES], 'readwrite', (tx) => {
+    for (const chapter of mine) {
+      tx.objectStore(CHAPTERS).delete(chapter.sectionId);
+      tx.objectStore(SUMMARIES).delete(chapter.sectionId);
+    }
+  });
   return mine.length;
 }
 
 export async function deleteChapter(sectionId: string): Promise<void> {
-  const db = await open();
-  const tx = db.transaction([CHAPTERS, SUMMARIES], 'readwrite');
-  tx.objectStore(CHAPTERS).delete(sectionId);
-  tx.objectStore(SUMMARIES).delete(sectionId);
-  await commit(db, tx);
+  await withTx([CHAPTERS, SUMMARIES], 'readwrite', (tx) => {
+    tx.objectStore(CHAPTERS).delete(sectionId);
+    tx.objectStore(SUMMARIES).delete(sectionId);
+  });
 }

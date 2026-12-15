@@ -1,4 +1,4 @@
-import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, exists, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '../../db/client.ts';
 import { dictEntries, dictSenses, lexemes } from '../../db/schema.ts';
 import { runAbortable, yieldToInteractive } from '../analysis/priority.ts';
@@ -27,6 +27,42 @@ const translationState = globalThis as typeof globalThis & {
 };
 const rejectedByProvider = (translationState.yomuRejectedTranslations ??= new Map());
 
+const rejectionKey = (providerId: string, model: string): string =>
+  JSON.stringify([providerId, model]);
+
+function recordRejection(providerId: string, model: string, entryId: string): void {
+  const key = rejectionKey(providerId, model);
+  let set = rejectedByProvider.get(key);
+  if (!set) rejectedByProvider.set(key, (set = new Set()));
+  set.add(entryId);
+}
+
+function isEntryRejected(llm: LlmProvider, entryId: string): boolean {
+  const candidates = llm.models ?? [llm.model];
+  return candidates.some(
+    (model) => rejectedByProvider.get(rejectionKey(llm.id, model))?.has(entryId) ?? false,
+  );
+}
+
+/**
+ * Driven from `lexeme` via `EXISTS` rather than an `INNER JOIN` to `dict_sense`:
+ * ~95% of JMdict's 253,000 senses stay untranslated forever, so a plain join
+ * tricks SQLite into walking `dict_sense_untranslated_idx` as the outer loop.
+ */
+const hasUntranslatedSense = exists(
+  db
+    .select({ one: sql`1` })
+    .from(dictSenses)
+    .where(and(eq(dictSenses.entryId, lexemes.dictEntryId), isNull(dictSenses.glossZh))),
+);
+
+const hasAnySense = exists(
+  db
+    .select({ one: sql`1` })
+    .from(dictSenses)
+    .where(eq(dictSenses.entryId, lexemes.dictEntryId)),
+);
+
 /**
  * Every JMdict entry some word is linked to that still has an untranslated
  * sense. The queue is `glossZh is null`; the join to `lexeme` is what keeps it
@@ -37,35 +73,66 @@ const rejectedByProvider = (translationState.yomuRejectedTranslations ??= new Ma
  * the flaw in the first cut: an entry left untranslated by one article was never
  * revisited unless a later article happened to contain it too.
  */
-function pendingEntries(limit: number, rejected: Set<string>): PendingEntry[] {
+function pendingEntries(
+  limit: number,
+  isRejected: (entryId: string) => boolean,
+): PendingEntry[] {
   const entryIds = db
     .selectDistinct({ entryId: lexemes.dictEntryId })
     .from(lexemes)
-    .innerJoin(dictSenses, eq(dictSenses.entryId, lexemes.dictEntryId))
-    .where(isNull(dictSenses.glossZh))
+    .where(and(isNotNull(lexemes.dictEntryId), hasUntranslatedSense))
     .all()
     .map((row) => row.entryId)
-    .filter((id): id is string => id !== null && !rejected.has(id))
+    .filter((id): id is string => id !== null && !isRejected(id))
     .slice(0, limit);
 
-  const pending: PendingEntry[] = [];
-  for (const entryId of entryIds) {
-    const head = db
-      .select({ headword: dictEntries.headword, reading: dictEntries.reading })
+  if (entryIds.length === 0) return [];
+
+  const headsById = new Map<string, { headword: string; reading: string }>();
+  const sensesByEntry = new Map<
+    string,
+    Array<{ id: string; pos: string; glossEn: string }>
+  >();
+
+  // Chunked well below SQLite's bind-variable ceiling for unbounded runs.
+  for (let offset = 0; offset < entryIds.length; offset += 400) {
+    const chunk = entryIds.slice(offset, offset + 400);
+    for (const head of db
+      .select({
+        id: dictEntries.id,
+        headword: dictEntries.headword,
+        reading: dictEntries.reading,
+      })
       .from(dictEntries)
-      .where(eq(dictEntries.id, entryId))
-      .get();
-    if (!head) continue;
+      .where(inArray(dictEntries.id, chunk))
+      .all()) {
+      headsById.set(head.id, { headword: head.headword, reading: head.reading });
+    }
 
     // Every sense, translated or not: the model needs the whole structure to
     // keep the senses aligned, and only the null ones are written back.
-    const senses = db
-      .select({ id: dictSenses.id, pos: dictSenses.pos, glossEn: dictSenses.glossEn })
+    for (const sense of db
+      .select({
+        entryId: dictSenses.entryId,
+        id: dictSenses.id,
+        pos: dictSenses.pos,
+        glossEn: dictSenses.glossEn,
+      })
       .from(dictSenses)
-      .where(eq(dictSenses.entryId, entryId))
-      .orderBy(asc(dictSenses.orderIndex))
-      .all();
-    if (senses.length === 0) continue;
+      .where(inArray(dictSenses.entryId, chunk))
+      .orderBy(asc(dictSenses.entryId), asc(dictSenses.orderIndex))
+      .all()) {
+      let list = sensesByEntry.get(sense.entryId);
+      if (!list) sensesByEntry.set(sense.entryId, (list = []));
+      list.push({ id: sense.id, pos: sense.pos, glossEn: sense.glossEn });
+    }
+  }
+
+  const pending: PendingEntry[] = [];
+  for (const entryId of entryIds) {
+    const head = headsById.get(entryId);
+    const senses = sensesByEntry.get(entryId);
+    if (!head || !senses || senses.length === 0) continue;
 
     pending.push({
       entryId,
@@ -153,10 +220,7 @@ export async function translatePending(
 ): Promise<{ reached: boolean; translated: number; exhausted: boolean }> {
   const limit = options.limit ?? Number.MAX_SAFE_INTEGER;
   const llm = options.provider ?? getLlmProvider();
-  const key = JSON.stringify([llm.id, llm.model]);
-  let rejected = rejectedByProvider.get(key);
-  if (!rejected) rejectedByProvider.set(key, (rejected = new Set()));
-  const pending = pendingEntries(limit, rejected);
+  const pending = pendingEntries(limit, (id) => isEntryRejected(llm, id));
   if (pending.length === 0) {
     return { reached: true, translated: 0, exhausted: true };
   }
@@ -181,7 +245,7 @@ export async function translatePending(
       return { reached: true, translated, exhausted: false };
     }
     if (!outcome.zh) {
-      rejected.add(entry.entryId);
+      recordRejection(llm.id, llm.model, entry.entryId);
       continue;
     }
     writeTranslations(entry.senseIds, outcome.zh, llm.model);
@@ -198,8 +262,7 @@ export function pendingTranslationCount(): number {
     db
       .select({ n: sql<number>`count(distinct ${lexemes.dictEntryId})` })
       .from(lexemes)
-      .innerJoin(dictSenses, eq(dictSenses.entryId, lexemes.dictEntryId))
-      .where(isNull(dictSenses.glossZh))
+      .where(and(isNotNull(lexemes.dictEntryId), hasUntranslatedSense))
       .get()?.n ?? 0
   );
 }
@@ -226,7 +289,7 @@ export function translationProgress(): TranslationProgress {
     db
       .select({ n: sql<number>`count(distinct ${lexemes.dictEntryId})` })
       .from(lexemes)
-      .innerJoin(dictSenses, eq(dictSenses.entryId, lexemes.dictEntryId))
+      .where(and(isNotNull(lexemes.dictEntryId), hasAnySense))
       .get()?.n ?? 0;
 
   return { done: total - pendingTranslationCount(), total };

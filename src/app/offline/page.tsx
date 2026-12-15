@@ -35,27 +35,40 @@ export default function OfflinePage() {
   const [missing, setMissing] = useState(false);
 
   useEffect(() => {
+    let live = true;
     const wanted = new URLSearchParams(window.location.search).get('s');
     setSectionId(wanted);
 
     if (!isSupported()) {
       setChapters([]);
-      return;
+      return () => {
+        live = false;
+      };
     }
 
     if (wanted) {
       void loadChapter(wanted)
         .then((found) => {
+          if (!live) return;
           if (found) setArticle(found);
           else setMissing(true);
         })
-        .catch(() => setMissing(true));
-      return;
+        .catch(() => {
+          if (live) setMissing(true);
+        });
+    } else {
+      void listChapters()
+        .then((list) => {
+          if (live) setChapters(list);
+        })
+        .catch(() => {
+          if (live) setChapters([]);
+        });
     }
 
-    void listChapters()
-      .then(setChapters)
-      .catch(() => setChapters([]));
+    return () => {
+      live = false;
+    };
   }, []);
 
   const forget = async (id: string) => {

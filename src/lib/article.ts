@@ -102,9 +102,15 @@ export function sectionLabel(
   return title === null ? chapterTitle : `${chapterTitle}（${title}）`;
 }
 
-/** The sections a reader opens: a heading whose chapter was split has none of its own. */
-export const leafSection = sql`not exists (
-  select 1 from ${sections} as child where child.parent_id = ${sections.id}
+/**
+ * The sections a reader opens: a heading whose chapter was split has none of its own.
+ *
+ * `NOT IN` over non-null `parent_id` values materializes the parent set once,
+ * whereas a correlated `NOT EXISTS (... WHERE child.parent_id = section.id)`
+ * re-scanned `section_work_idx` for every row.
+ */
+export const leafSection = sql`${sections.id} not in (
+  select parent_id from ${sections} where parent_id is not null
 )`;
 
 export interface Article {

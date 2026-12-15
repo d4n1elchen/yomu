@@ -150,6 +150,11 @@ describe('會話代幣', () => {
   it('偽造的 cookie（第 9 項驗收那個）驗不過', () => {
     assert.equal(tokenUser('daniel|9999999999|deadbeef', { user: 'daniel', secret }), null);
   });
+
+  it('憑證檔帳號改名後，舊帳號簽過的 cookie 立即失效', () => {
+    const token = makeToken('daniel', secret);
+    assert.equal(tokenUser(token, { user: 'alice', secret }), null);
+  });
 });
 
 describe('open redirect 防護', () => {
@@ -208,11 +213,13 @@ describe('cookie', () => {
     assert.ok(sessionCookie('t', true).includes('Secure'));
   });
 
-  it('登出的 cookie 立刻過期', () => {
+  it('登出的 cookie 立刻過期，且 HTTPS 時可帶 Secure', () => {
     const cookie = clearedCookie();
     assert.ok(cookie.startsWith(`${COOKIE_NAME}=;`));
     assert.ok(cookie.includes('Max-Age=0'));
     assert.ok(cookie.includes('HttpOnly'));
+    assert.ok(!cookie.includes('Secure'));
+    assert.ok(clearedCookie(true).includes('Secure'));
   });
 
   it('從 Cookie 標頭取回自己的那一個', () => {

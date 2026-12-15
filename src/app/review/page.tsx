@@ -2,6 +2,7 @@ import { ReviewCard } from '../../components/ReviewCard.tsx';
 import { TsutsujiNotice } from '../../components/TsutsujiNotice.tsx';
 import { keptCount } from '../../lib/grammar/library.ts';
 import { dueGrammarCount, nextGrammarQuestion } from '../../lib/grammar/quiz.ts';
+import { unixNow } from '../../lib/time.ts';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +15,7 @@ export const dynamic = 'force-dynamic';
  * so a review started on the phone and finished on the laptop is one review.
  */
 export default async function ReviewPage() {
-  const now = Math.floor(Date.now() / 1000);
+  const now = unixNow();
   const kept = keptCount();
   const due = dueGrammarCount(now);
   const question = nextGrammarQuestion(now);

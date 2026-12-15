@@ -11,6 +11,7 @@
  * again: a healthy database has nothing to repair.
  */
 
+import './env.ts';
 import { sqlite, db } from '../src/db/client.ts';
 import { sections, works } from '../src/db/schema.ts';
 import {

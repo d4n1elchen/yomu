@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /** The thing a card is hanging off, in viewport coordinates. */
 export interface AnchorRect {
@@ -75,4 +75,24 @@ export function anchorStyle(rect: AnchorRect): React.CSSProperties {
     '--card-x': `${rect.left}px`,
     '--card-y': `${rect.bottom + CARD_GAP}px`,
   } as React.CSSProperties;
+}
+
+/**
+ * Closes a floating card or menu on Escape without re-registering the document
+ * listener every time the parent hands down a fresh inline `onClose` closure.
+ */
+export function useEscapeKey(onClose: () => void, active: boolean = true): void {
+  const latest = useRef(onClose);
+  useEffect(() => {
+    latest.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') latest.current();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [active]);
 }

@@ -95,6 +95,7 @@ export function createOllamaProvider(options: {
       }
 
       if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => {});
         throw new Error(
           `Ollama 回應 ${response.status} ${response.statusText}（${baseUrl}）。` +
             `請確認 YOMU_OLLAMA_URL 與模型名稱 ${options.model} 是否正確。`,

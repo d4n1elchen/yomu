@@ -1,18 +1,14 @@
 import type { MetadataRoute } from 'next';
 
 /**
- * Installable to a home screen, and that is the whole of what this buys.
+ * Home-screen manifest for PWA installation.
  *
- * There is deliberately **no service worker**, because offline would be a lie.
- * Every page is `force-dynamic` and rendered from the SQLite file on the
- * server; the word cards, the Q&A and the drain all need it. A worker could
- * cache the shell and then show you an empty one, which is worse than the
- * browser's own "no connection" page because it looks like the app working.
- *
- * Chrome's install prompt wants a worker and a secure context, and the app is
- * served over plain HTTP on a LAN address, which is neither. iOS does not care:
- * `appleWebApp` in the layout gets a standalone window there today. On Android
- * this still supplies the name and icon for "add to home screen".
+ * Paired with `public/sw.js` (registered in production by `ServiceWorker.tsx`):
+ * the service worker caches only `/offline` and static build assets, while
+ * downloaded chapters live in IndexedDB (`src/lib/offline/store.ts`). Every
+ * database-rendered route stays `force-dynamic` and uncached, redirecting to
+ * `/offline` when the network is unreachable so offline state is never confused
+ * with a stale server snapshot.
  */
 export default function manifest(): MetadataRoute.Manifest {
   return {

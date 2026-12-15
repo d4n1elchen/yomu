@@ -124,7 +124,7 @@ async function handleLogin(request: NextRequest): Promise<NextResponse> {
 /** 清 cookie 後回登入頁。GET 與 POST 都收，讓 `<a href="/logout">` 也能用。 */
 function logout(request: NextRequest): NextResponse {
   const response = NextResponse.redirect(new URL('/login', request.url), 302);
-  response.headers.append('set-cookie', clearedCookie());
+  response.headers.append('set-cookie', clearedCookie(isSecure(request)));
   return response;
 }
 
@@ -150,12 +150,41 @@ function unavailable(): NextResponse {
   });
 }
 
-/** 表單是 application/x-www-form-urlencoded，用 URLSearchParams 讀最穩。 */
+const MAX_FORM_BYTES = 8192;
+
+/** 表單是 application/x-www-form-urlencoded，限制讀取大小後以 URLSearchParams 解析。 */
 async function readForm(request: NextRequest): Promise<URLSearchParams> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > MAX_FORM_BYTES) {
+    return new URLSearchParams();
+  }
+  if (!request.body) return new URLSearchParams();
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    return new URLSearchParams(await request.text());
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_FORM_BYTES) {
+        await reader.cancel().catch(() => {});
+        return new URLSearchParams();
+      }
+      chunks.push(value);
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return new URLSearchParams(new TextDecoder().decode(merged));
   } catch {
     return new URLSearchParams();
+  } finally {
+    reader.releaseLock();
   }
 }
 

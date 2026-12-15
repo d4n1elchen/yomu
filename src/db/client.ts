@@ -17,6 +17,7 @@ const globalForDb = globalThis as unknown as {
 function connect(): Database.Database {
   const sqlite = new Database(DB_PATH);
   sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('busy_timeout = 5000');
   sqlite.pragma('foreign_keys = ON');
   return sqlite;
 }
@@ -24,5 +25,8 @@ function connect(): Database.Database {
 export const sqlite = (globalForDb.yomuSqlite ??= connect());
 
 export const db = drizzle(sqlite, { schema });
+
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type DbOrTx = typeof db | Tx;
 
 export { schema };

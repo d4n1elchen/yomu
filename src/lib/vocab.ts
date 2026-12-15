@@ -1,5 +1,5 @@
-import { eq, sql } from 'drizzle-orm';
-import { db } from '../db/client.ts';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { db, type DbOrTx } from '../db/client.ts';
 import { lexemes, userLexemeState } from '../db/schema.ts';
 
 /**
@@ -20,18 +20,27 @@ import { lexemes, userLexemeState } from '../db/schema.ts';
 /** The Dictionary's grouping, as it applies to one lexeme row. */
 const group = sql`coalesce(${lexemes.dictEntryId}, ${lexemes.id})`;
 
-/** Every lexeme filed under the same Dictionary row as this one. */
-function groupMembers(lexemeId: string): string[] {
-  return db
+/**
+ * Every lexeme filed under the same Dictionary row as this one.
+ *
+ * Two indexed lookups (`lexeme` PK, then `lexeme_dict_idx`) rather than
+ * `WHERE coalesce(dict_entry_id, id) = (...)`, which disables both indexes and
+ * scans the whole table.
+ */
+export function groupMembers(lexemeId: string, conn: DbOrTx = db): string[] {
+  const row = conn
+    .select({ dictEntryId: lexemes.dictEntryId })
+    .from(lexemes)
+    .where(eq(lexemes.id, lexemeId))
+    .get();
+  if (!row) return [];
+  if (row.dictEntryId === null) return [lexemeId];
+  return conn
     .select({ id: lexemes.id })
     .from(lexemes)
-    .where(
-      sql`${group} = (
-        select coalesce(dict_entry_id, id) from ${lexemes} where id = ${lexemeId}
-      )`,
-    )
+    .where(eq(lexemes.dictEntryId, row.dictEntryId))
     .all()
-    .map((row) => row.id);
+    .map((member) => member.id);
 }
 
 /**
@@ -48,7 +57,7 @@ export function isLearning(lexemeId: string): boolean {
     db
       .select({ n: sql<number>`count(*)` })
       .from(userLexemeState)
-      .where(sql`${userLexemeState.lexemeId} in ${members}`)
+      .where(inArray(userLexemeState.lexemeId, members))
       .get()!.n > 0
   );
 }
@@ -64,10 +73,10 @@ export function isLearning(lexemeId: string): boolean {
 export function setLearning(lexemeId: string, learning: boolean): void {
   db.transaction((tx) => {
     if (!learning) {
-      const members = groupMembers(lexemeId);
+      const members = groupMembers(lexemeId, tx);
       if (members.length > 0) {
         tx.delete(userLexemeState)
-          .where(sql`${userLexemeState.lexemeId} in ${members}`)
+          .where(inArray(userLexemeState.lexemeId, members))
           .run();
       }
       return;

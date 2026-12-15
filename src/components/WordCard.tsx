@@ -1,11 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { ArticleSense, ArticleSentence, ArticleToken } from '../lib/article.ts';
 import { NameChooser } from './NameChooser.tsx';
 import { toHiragana } from '../lib/text/kana.ts';
 import { posLabel } from '../lib/text/pos.ts';
-import { anchorStyle, useCardAnchor, type AnchorRect } from './useCardAnchor.ts';
+import {
+  anchorStyle,
+  useCardAnchor,
+  useEscapeKey,
+  type AnchorRect,
+} from './useCardAnchor.ts';
 
 /**
  * The word card. A bubble hanging off the word on a desktop screen, and the
@@ -54,13 +59,7 @@ export function WordCard({
   const inflected = token.lemma !== token.surface;
   const [naming, setNaming] = useState(false);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   return (
     <div

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { MAX_BAND } from '../lib/marking.ts';
+import { useEscapeKey } from './useCardAnchor.ts';
 
 /**
  * The reader's two settings, behind one floating button.
@@ -33,19 +34,16 @@ export function ReaderSettings({
 
   // Closes on a tap anywhere else -- including on the text, so tapping a word
   // closes the panel and opens its card in the one gesture.
+  useEscapeKey(() => setOpen(false), open);
+
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
 

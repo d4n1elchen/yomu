@@ -1,3 +1,5 @@
+import { DAY_SECONDS } from '../time.ts';
+
 /**
  * When a kept item comes back for review.
  *
@@ -28,8 +30,6 @@ export const TOP_BOX = INTERVAL_DAYS.length - 1;
  */
 export const RETRY_SECONDS = 10 * 60;
 
-const DAY = 24 * 60 * 60;
-
 /** The schedule as it is stored: unix seconds, like every timestamp here. */
 export interface ScheduleState {
   familiarity: number;
@@ -52,5 +52,9 @@ export function grade(state: ScheduleState, correct: boolean, now: number): Sche
     return { familiarity: 0, lastReviewedAt: now, srsDue: now + RETRY_SECONDS };
   }
   const box = Math.min(Math.max(state.familiarity, 0) + 1, TOP_BOX);
-  return { familiarity: box, lastReviewedAt: now, srsDue: now + INTERVAL_DAYS[box]! * DAY };
+  return {
+    familiarity: box,
+    lastReviewedAt: now,
+    srsDue: now + INTERVAL_DAYS[box]! * DAY_SECONDS,
+  };
 }

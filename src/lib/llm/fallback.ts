@@ -10,11 +10,14 @@ import { collect, type LlmProvider, type LlmRequest } from './types.ts';
 export const COOLDOWN_MS = 60_000;
 
 /**
- * Keyed on provider and model, and module-wide rather than per provider:
- * `getLlmProvider()` builds a fresh provider for each caller, and what one
- * learned about a dead model should spare the next.
+ * Keyed on provider and model, and process-wide rather than per provider or per
+ * HMR module instance: `getLlmProvider()` builds a fresh provider for each
+ * caller, and what one learned about a dead model should spare the next.
  */
-const coolingUntil = new Map<string, number>();
+const globalForFallback = globalThis as typeof globalThis & {
+  yomuCoolingModels?: Map<string, number>;
+};
+const coolingUntil = (globalForFallback.yomuCoolingModels ??= new Map());
 
 const keyOf = (provider: LlmProvider) => `${provider.id}\n${provider.model}`;
 

@@ -139,8 +139,3 @@ export function loadGrammar(): GrammarLibrary {
   };
   return cached;
 }
-
-/** Drops the cache. For scripts that import つつじ and then read it back. */
-export function forgetGrammar(): void {
-  cached = null;
-}

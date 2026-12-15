@@ -12,6 +12,7 @@
  * without leaving the Library open.
  */
 
+import './env.ts';
 import { ensureDraining } from '../src/lib/analysis/drain.ts';
 import { sqlite } from '../src/db/client.ts';
 import {

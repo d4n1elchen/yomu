@@ -20,20 +20,24 @@ import { translatePending } from '../translate/translate.ts';
  */
 
 /**
- * One drain at a time. A module-level flag is enough and a lock table would be
- * wrong: better-sqlite3 is one synchronous connection in one process, so there
- * is no second worker to coordinate with. The writes are individually safe
- * anyway -- `writeTranslations` fills only rows still null -- so this exists to
- * avoid asking the model the same question twice, not to protect the data.
+ * One drain at a time. Process-wide on `globalThis` (so Next dev reloads do not
+ * spawn a second loop beside one already running) rather than a lock table:
+ * better-sqlite3 is one synchronous connection in one process, so there is no
+ * second worker to coordinate with. The writes are individually safe anyway --
+ * `writeTranslations` fills only rows still null -- so this exists to avoid
+ * asking the model the same question twice, not to protect the data.
  */
-let running = false;
+const globalForDrain = globalThis as typeof globalThis & {
+  yomuDrain?: {
+    running: boolean;
+    unreachableSince: number;
+  };
+};
 
-/**
- * When the host was last found unreachable. Without this, every Library visit
- * with Ollama down would fire a fresh round of connection attempts; reading the
- * Library must not cost anything when there is no model to talk to.
- */
-let unreachableSince = 0;
+const drainState = (globalForDrain.yomuDrain ??= {
+  running: false,
+  unreachableSince: 0,
+});
 const BACKOFF_MS = 2 * 60 * 1000;
 
 /**
@@ -66,10 +70,15 @@ function pendingSections(): string[] {
  * found down, so callers may fire it as often as they like.
  */
 export async function ensureDraining(): Promise<void> {
-  if (running) return;
-  if (unreachableSince && Date.now() - unreachableSince < BACKOFF_MS) return;
+  if (drainState.running) return;
+  if (
+    drainState.unreachableSince &&
+    Date.now() - drainState.unreachableSince < BACKOFF_MS
+  ) {
+    return;
+  }
 
-  running = true;
+  drainState.running = true;
   try {
     for (;;) {
       // Resolution first, every lap. It gates reading and translation does not,
@@ -81,7 +90,7 @@ export async function ensureDraining(): Promise<void> {
       for (const sectionId of pendingSections()) {
         const outcome = await resolveSectionAmbiguity(sectionId);
         if (outcome === 'unreachable') {
-          unreachableSince = Date.now();
+          drainState.unreachableSince = Date.now();
           return;
         }
         // Stepped aside for a reader. Not a failure and not a reason to back
@@ -94,17 +103,17 @@ export async function ensureDraining(): Promise<void> {
         limit: TRANSLATE_CHUNK,
       });
       if (!reached) {
-        unreachableSince = Date.now();
+        drainState.unreachableSince = Date.now();
         return;
       }
-      unreachableSince = 0;
+      drainState.unreachableSince = 0;
 
       // Nothing left in either queue. Checked after translating rather than
       // before, so a section that arrived mid-chunk starts the next lap.
       if (exhausted && pendingSections().length === 0) return;
     }
   } finally {
-    running = false;
+    drainState.running = false;
   }
 }
 

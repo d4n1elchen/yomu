@@ -57,8 +57,3 @@ export function toKatakana(text: string): string {
 export function containsKanji(text: string): boolean {
   return [...text].some(isKanji);
 }
-
-/** True for tokens that are punctuation, spacing, or symbols -- never tappable. */
-export function isPunctuationOnly(text: string): boolean {
-  return !/[\p{Letter}\p{Number}]/u.test(text);
-}

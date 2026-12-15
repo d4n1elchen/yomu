@@ -27,11 +27,10 @@ UTF-16 one — which is what PowerShell's `>` and `Set-Content` write by default
 — yields mojibake keys and is ignored without a word, leaving every variable in
 it undefined while the file looks perfectly correct in an editor.
 
-**Sentences render with `id={`sentence-${id}`}`.** Dictionary occurrence links
-target it; keep the id stable. Selection-based Q&A instead reads the
-`data-sentence` / `data-start` / `data-end` attributes on each token span,
-which is what maps a browser selection back onto our sentence-relative
-offsets; those attributes are load-bearing too.
+**Sentences render with `id={`sentence-${id}`}` and `data-sentence-id={id}`.**
+Dictionary occurrence links target `id`; double-tap Q&A and scroll-position
+bookmarks (`ReadingProgress`) read `data-sentence-id`, so both attributes are
+load-bearing.
 
 **Furigana alignment is computed at render time, never stored.** It is a pure
 function of `(surface, reading)`, so the aligner can be fixed without a

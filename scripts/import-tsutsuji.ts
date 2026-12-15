@@ -13,6 +13,7 @@
  * they are not in the archive, and a rebuild must not delete them.
  */
 
+import './env.ts';
 import { readFile } from 'node:fs/promises';
 import { eq, isNotNull, like, not, sql as raw } from 'drizzle-orm';
 import { db, sqlite } from '../src/db/client.ts';

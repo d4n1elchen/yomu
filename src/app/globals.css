@@ -21,6 +21,11 @@
   /* The dashed underline under a hard word. Warm enough to belong to the paper
      ground, distinct enough not to read as the review stripe. */
   --mark: #b08a5e;
+  --danger: #b3261e;
+  --danger-soft: #fbeeed;
+  --ok: #3d7a4a;
+  --ok-soft: #eef5ef;
+  --header-height: 3.5rem;
   --scroll-thumb: #d6d0c4;
   --scroll-thumb-hover: #b3ada1;
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -118,7 +123,7 @@ h1 {
 }
 
 .error {
-  color: #b3261e;
+  color: var(--danger);
   font-size: 0.85rem;
   margin: 0 0 1rem;
 }
@@ -149,7 +154,7 @@ h1 {
   align-items: center;
   gap: 1.5rem;
   padding: 0 1.25rem;
-  height: 3.5rem;
+  height: var(--header-height);
 }
 
 .site-header .brand {
@@ -992,7 +997,6 @@ rt {
   color: var(--faint);
 }
 
-/* The card's footer: the 生詞 toggle beside the way out to the Dictionary. */
 /*
  * The card's footer: the 生詞 toggle and the way out to the Dictionary.
  *
@@ -1197,7 +1201,6 @@ rt {
 }
 
 .occurrences a:hover {
-  border-color: var(--accent);
   background: var(--accent-soft);
 }
 
@@ -1553,7 +1556,7 @@ rt {
 .grammar-error {
   margin: 0.3rem 0 0;
   font-size: 0.75rem;
-  color: #b3261e;
+  color: var(--danger);
 }
 
 .grammar-row:hover {
@@ -1819,14 +1822,10 @@ h2.divider + .subtitle {
 }
 
 /*
- * Closed by default. A fifteen-chapter contents list opened above every chapter
- * would push the prose off the screen, and the reason to look at it is to leave
- * the page you are on.
- */
-/*
- * Sticks under the site header once scrolled past, so another chapter is a tap
- * away from anywhere in this one. Scrolling back up to reach it used to be the
- * only way, and the reading position followed you to the top.
+ * Closed by default, and stuck under the site header once scrolled past so
+ * another chapter is a tap away from anywhere in this one. Scrolling back up to
+ * reach it used to be the only way, and the reading position followed you to
+ * the top.
  *
  * `top` is the header's height plus its border, plus a gap so the two bars do
  * not read as one. Text scrolling up would show through that gap, so the bar
@@ -1836,7 +1835,7 @@ h2.divider + .subtitle {
  */
 .chapters {
   position: sticky;
-  top: calc(3.5rem + 1px + 0.6rem);
+  top: calc(var(--header-height) + 1px + 0.6rem);
   z-index: 25;
   box-shadow: 0 -0.7rem 0 0.1rem var(--bg);
   /* Room below for the first line's furigana, which otherwise sat against it. */
@@ -2352,13 +2351,13 @@ button.link.danger {
 }
 
 .review-choice.right {
-  border-color: #3d7a4a;
-  background: #eef5ef;
+  border-color: var(--ok);
+  background: var(--ok-soft);
 }
 
 .review-choice.wrong {
-  border-color: #b3261e;
-  background: #fbeeed;
+  border-color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .review-choice.dim {
@@ -2375,11 +2374,11 @@ button.link.danger {
 }
 
 .review-verdict.right {
-  color: #3d7a4a;
+  color: var(--ok);
 }
 
 .review-verdict.wrong {
-  color: #b3261e;
+  color: var(--danger);
 }
 
 .review-next {
@@ -2486,10 +2485,10 @@ main.login {
 .login-error {
   margin: 0.9rem 0 0;
   padding: 0.55rem 0.7rem;
-  border: 1px solid #b3261e;
+  border: 1px solid var(--danger);
   border-radius: 8px;
-  background: #fbeeed;
-  color: #b3261e;
+  background: var(--danger-soft);
+  color: var(--danger);
   font-size: 0.85rem;
 }
 

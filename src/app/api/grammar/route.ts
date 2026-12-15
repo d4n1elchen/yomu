@@ -29,12 +29,16 @@ interface GrammarBody {
  * sentence has no grammar in it.
  */
 export async function POST(request: Request) {
-  let body: GrammarBody;
+  let raw: unknown;
   try {
-    body = await request.json();
+    raw = await request.json();
   } catch {
     return new Response('Malformed request body.', { status: 400 });
   }
+  if (typeof raw !== 'object' || raw === null) {
+    return new Response('Malformed request body.', { status: 400 });
+  }
+  const body = raw as GrammarBody;
 
   const sentenceId =
     typeof body.sentenceId === 'string' && body.sentenceId.length > 0
@@ -49,6 +53,7 @@ export async function POST(request: Request) {
       signal: request.signal,
       fresh: body.fresh === true,
     });
+    const inventory = loadGrammar();
     // Whether each point is already in the 文法庫, and whether this sentence is
     // already one of its examples -- what decides between ＋加入文法庫,
     // ＋加入這個例句 and nothing to add at all.
@@ -71,7 +76,7 @@ export async function POST(request: Request) {
           surface: point.surface,
           // 意味的等価クラス siblings: から beside ので. Related, never merged,
           // and what tells the reader which of two neighbouring points this card is.
-          peers: loadGrammar()
+          peers: inventory
             .peers(point.pointId)
             .slice(0, PEERS)
             .map((peer) => peer.base),

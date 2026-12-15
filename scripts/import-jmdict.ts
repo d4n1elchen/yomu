@@ -12,6 +12,7 @@
  * across and reattached instead of being thrown away with the row it was on.
  */
 
+import './env.ts';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { db, sqlite } from '../src/db/client.ts';

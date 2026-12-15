@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { LlmMessage } from '../lib/llm/index.ts';
 import { GrammarBubble, useSentenceGrammar } from './GrammarBubble.tsx';
 import { Markdown } from './Markdown.tsx';
-import { anchorStyle, useCardAnchor, type AnchorRect } from './useCardAnchor.ts';
+import {
+  anchorStyle,
+  useCardAnchor,
+  useEscapeKey,
+  type AnchorRect,
+} from './useCardAnchor.ts';
 
 export interface AskTarget {
   sentenceId: string;
@@ -53,14 +58,7 @@ export function AskDialog({
       : [];
 
   useEffect(() => () => abort.current?.abort(), []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscapeKey(onClose);
 
   // Keep the newest bubble in view as the answer grows. Not when the grammar
   // arrives: it is the first message, and scrolling to the greeting under it
@@ -82,6 +80,7 @@ export function AskDialog({
     setError(null);
     setStreaming('');
 
+    abort.current?.abort();
     const controller = new AbortController();
     abort.current = controller;
 
@@ -107,17 +106,26 @@ export function AskDialog({
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        answer += decoder.decode(value, { stream: true });
-        setStreaming(answer);
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          answer += decoder.decode(value, { stream: true });
+          setStreaming(answer);
+        }
+        const tail = decoder.decode();
+        if (tail) {
+          answer += tail;
+          setStreaming(answer);
+        }
+      } finally {
+        reader.releaseLock();
       }
       setTurns([...next, { role: 'assistant', content: answer }]);
       setStreaming(null);
     } catch (cause) {
-      if ((cause as Error).name === 'AbortError') return;
-      setError((cause as Error).message);
+      if (controller.signal.aborted) return;
+      setError(cause instanceof Error ? cause.message : '無法取得回答。');
       setStreaming(null);
     }
   }

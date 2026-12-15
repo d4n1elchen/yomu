@@ -60,13 +60,17 @@ function parseTurns(raw: unknown): LlmMessage[] | null {
  * and "hung".
  */
 export async function POST(request: Request) {
-  let body: AskBody;
+  let raw: unknown;
 
   try {
-    body = await request.json();
+    raw = await request.json();
   } catch {
     return new Response('Malformed request body.', { status: 400 });
   }
+  if (typeof raw !== 'object' || raw === null) {
+    return new Response('Malformed request body.', { status: 400 });
+  }
+  const body = raw as AskBody;
 
   const sentenceId =
     typeof body.sentenceId === 'string' && body.sentenceId.length > 0
@@ -81,6 +85,7 @@ export async function POST(request: Request) {
   }
 
   const encoder = new TextEncoder();
+  let cancelled = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
@@ -90,17 +95,28 @@ export async function POST(request: Request) {
           grammar: parseGrammar(body.grammar),
           signal: request.signal,
         })) {
+          if (cancelled || request.signal.aborted) return;
           controller.enqueue(encoder.encode(chunk));
         }
       } catch (error) {
+        if (cancelled || request.signal.aborted) return;
         // The response has already begun, so the failure has to travel in the
         // body rather than as a status code.
         const message =
           error instanceof Error ? error.message : 'Unknown failure.';
         controller.enqueue(encoder.encode(`\n\n[錯誤] ${message}`));
       } finally {
-        controller.close();
+        if (!cancelled) {
+          try {
+            controller.close();
+          } catch {
+            // Stream was already closed or cancelled by the client.
+          }
+        }
       }
+    },
+    cancel() {
+      cancelled = true;
     },
   });
 

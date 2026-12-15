@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Article } from '../lib/article.ts';
 import {
   deleteChapter,
@@ -46,8 +46,11 @@ export function DownloadChapter({
   compact?: boolean;
 }) {
   const [state, setState] = useState<State>('checking');
+  const mounted = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    mounted.current = true;
     if (!isSupported()) return;
     let live = true;
     void downloaded()
@@ -59,6 +62,8 @@ export function DownloadChapter({
       });
     return () => {
       live = false;
+      mounted.current = false;
+      abortRef.current?.abort();
     };
   }, [sectionId]);
 
@@ -68,27 +73,33 @@ export function DownloadChapter({
   if (!isSupported() || state === 'checking') return null;
 
   const save = async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setState('saving');
     try {
       let payload = article;
       if (!payload) {
-        const response = await fetch(`/api/read/${sectionId}`);
+        const response = await fetch(`/api/read/${sectionId}`, {
+          signal: controller.signal,
+        });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         payload = (await response.json()) as Article;
       }
+      if (controller.signal.aborted) return;
       await saveChapter(payload);
-      setState('saved');
+      if (mounted.current && !controller.signal.aborted) setState('saved');
     } catch {
-      setState('failed');
+      if (mounted.current && !controller.signal.aborted) setState('failed');
     }
   };
 
   const remove = async () => {
     try {
       await deleteChapter(sectionId);
-      setState('absent');
+      if (mounted.current) setState('absent');
     } catch {
-      setState('failed');
+      if (mounted.current) setState('failed');
     }
   };
 

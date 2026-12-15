@@ -198,6 +198,7 @@ export function verifyPassword(password: string, stored: string): boolean {
 
 /** 帳號＋密碼比對。舊格式的明文 `password` 欄位仍可比對。 */
 export function checkLogin(user: string, password: string, creds: Creds): boolean {
+  if (password.length > 1024) return false;
   if (!equalText(user, creds.user)) return false;
   if (creds.hash) return verifyPassword(password, creds.hash);
   return equalText(password, creds.password ?? '');
@@ -221,7 +222,7 @@ export function makeToken(
   return `${payload}|${sign(payload, secret)}`;
 }
 
-/** 驗代幣並取回使用者；簽章不對或過期都回 null。 */
+/** 驗代幣並取回使用者；簽章不對、帳號已變更或過期都回 null。 */
 export function tokenUser(
   token: string | null,
   creds: Creds,
@@ -233,6 +234,7 @@ export function tokenUser(
   if (!equalText(signature, sign(`${user}|${expiryText}`, creds.secret))) {
     return null;
   }
+  if (!equalText(user, creds.user)) return null;
   const expiry = Number(expiryText);
   if (!Number.isFinite(expiry) || expiry * 1000 < now) return null;
   return user;
@@ -278,23 +280,47 @@ export function sessionCookie(token: string, secure: boolean): string {
 }
 
 /** 登出要送出的 Set-Cookie：立刻過期。 */
-export function clearedCookie(): string {
-  return `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+export function clearedCookie(secure: boolean = false): string {
+  const secureAttr = secure ? '; Secure' : '';
+  return `${COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secureAttr}`;
 }
 
 // ---------------------------------------------------------------- 限速
 
+const MAX_TRACKED_IPS = 1024;
 const failures = new Map<string, number[]>();
+
+function sweepFailures(now: number): void {
+  for (const [key, times] of failures) {
+    const active = times.filter((time) => now - time < WINDOW_MS);
+    if (active.length === 0) failures.delete(key);
+    else failures.set(key, active);
+  }
+  while (failures.size > MAX_TRACKED_IPS) {
+    const oldest = failures.keys().next().value;
+    if (oldest === undefined) break;
+    failures.delete(oldest);
+  }
+}
 
 /** 這個 IP 在窗口內是否已經失敗太多次（超過連正確密碼也拒）。 */
 export function tooManyFailures(ip: string, now: number = Date.now()): boolean {
-  const hits = (failures.get(ip) ?? []).filter((time) => now - time < WINDOW_MS);
+  const existing = failures.get(ip);
+  if (!existing) return false;
+  const hits = existing.filter((time) => now - time < WINDOW_MS);
+  if (hits.length === 0) {
+    failures.delete(ip);
+    return false;
+  }
   failures.set(ip, hits);
   return hits.length >= ATTEMPTS;
 }
 
 export function recordFailure(ip: string, now: number = Date.now()): void {
-  failures.set(ip, [...(failures.get(ip) ?? []), now]);
+  const hits = (failures.get(ip) ?? []).filter((time) => now - time < WINDOW_MS);
+  hits.push(now);
+  failures.set(ip, hits);
+  if (failures.size > MAX_TRACKED_IPS) sweepFailures(now);
 }
 
 export function clearFailures(ip: string): void {

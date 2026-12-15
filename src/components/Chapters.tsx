@@ -1,4 +1,4 @@
-import type { ArticleChapter } from '../lib/article.ts';
+import { sectionLabel, type ArticleChapter } from '../lib/article.ts';
 import { DownloadChapter } from './DownloadChapter.tsx';
 
 /**
@@ -35,17 +35,18 @@ export function Chapters({
   const titles = new Map(chapters.map((chapter) => [chapter.sectionId, chapter.title]));
   const headings = new Set(chapters.map((chapter) => chapter.parentId ?? null));
   const tops = chapters.filter((chapter) => !chapter.parentId);
+  const topOrder = new Map(tops.map((chapter, i) => [chapter.sectionId, i + 1]));
   const leaves = chapters.filter((chapter) => !headings.has(chapter.sectionId));
   const index = leaves.findIndex((chapter) => chapter.sectionId === current);
 
   const topLabel = (chapter: ArticleChapter) =>
-    chapter.title ?? `第 ${tops.indexOf(chapter) + 1} 章`;
+    chapter.title ?? `第 ${topOrder.get(chapter.sectionId) ?? 1} 章`;
 
   // A part goes by its chapter's name everywhere, the contents included: a
   // column of bare `１ ２ ３` under a heading read as a list of nothing.
   const label = (chapter: ArticleChapter) =>
     chapter.parentId
-      ? `${titles.get(chapter.parentId) ?? ''}（${chapter.title ?? ''}）`
+      ? (sectionLabel(titles.get(chapter.parentId) ?? '', chapter.title ?? '') ?? '')
       : topLabel(chapter);
 
   if (placement === 'foot') {

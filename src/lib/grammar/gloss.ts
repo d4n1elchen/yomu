@@ -195,12 +195,3 @@ export async function glossGrammarPoints(options?: {
 
   return progress;
 }
-
-/** Points whose gloss came from a model and has not been reviewed by hand. */
-export function unreviewedGlossCount(): number {
-  return db
-    .select({ id: grammarPoints.id })
-    .from(grammarPoints)
-    .where(and(isNull(grammarPoints.glossModel), isNull(grammarPoints.nameZh)))
-    .all().length;
-}

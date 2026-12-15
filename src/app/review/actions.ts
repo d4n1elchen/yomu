@@ -1,6 +1,7 @@
 'use server';
 
 import { answerGrammarQuestion } from '../../lib/grammar/quiz.ts';
+import { unixNow } from '../../lib/time.ts';
 
 /**
  * Grades one answer and reschedules the point. The time is the server's, so a
@@ -10,5 +11,13 @@ export async function answerGrammar(
   pointId: string,
   chosenId: string,
 ): Promise<{ correct: boolean }> {
-  return answerGrammarQuestion(pointId, chosenId, Math.floor(Date.now() / 1000));
+  if (
+    typeof pointId !== 'string' ||
+    !pointId ||
+    typeof chosenId !== 'string' ||
+    !chosenId
+  ) {
+    return { correct: false };
+  }
+  return answerGrammarQuestion(pointId, chosenId, unixNow());
 }

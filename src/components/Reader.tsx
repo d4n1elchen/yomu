@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { confirmName, toggleLearning } from '../app/read/actions.ts';
 import type { Article, ArticleSentence, ArticleToken } from '../lib/article.ts';
@@ -66,6 +66,10 @@ export function Reader({
     () => new Set(article.learning),
   );
   const [asking, setAsking] = useState<AskTarget | null>(null);
+  const askingRef = useRef(asking);
+  askingRef.current = asking;
+  const learningRef = useRef(learning);
+  learningRef.current = learning;
   const rootRef = useRef<HTMLDivElement>(null);
   const dragging = useRef(false);
   const lastTap = useRef<Tap | null>(null);
@@ -76,22 +80,22 @@ export function Reader({
   const groupKey = (token: ArticleToken) => token.entryId ?? token.lexemeId;
 
   const onToggleLearning = useCallback((token: ArticleToken) => {
-    const key = token.entryId ?? token.lexemeId;
+    const key = groupKey(token);
+    const on = !learningRef.current.has(key);
     setLearningKeys((current) => {
       const next = new Set(current);
-      const on = !next.has(key);
       if (on) next.add(key);
       else next.delete(key);
-      // Optimistic: the list is a note to yourself, and waiting for a round trip
-      // to see a star fill in would be the only slow thing on the page.
-      //
-      // Swallowed because this same reader runs offline, where the action cannot
-      // reach the server at all. The mark holds for the session and is lost on
-      // reload, which is the honest outcome and better than an unhandled
-      // rejection in the console of a page that is working as designed.
-      void toggleLearning(token.lexemeId, on).catch(() => {});
       return next;
     });
+    // Optimistic: the list is a note to yourself, and waiting for a round trip
+    // to see a star fill in would be the only slow thing on the page.
+    //
+    // Swallowed because this same reader runs offline, where the action cannot
+    // reach the server at all. The mark holds for the session and is lost on
+    // reload, which is the honest outcome and better than an unhandled
+    // rejection in the console of a page that is working as designed.
+    void toggleLearning(token.lexemeId, on).catch(() => {});
   }, []);
 
   /**
@@ -155,18 +159,23 @@ export function Reader({
     [],
   );
 
-  const hold = () => {
+  const hold = useCallback(() => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = null;
-  };
+  }, []);
 
-  const onSelectToken = (token: ArticleToken, element: HTMLElement) => {
-    // A drag that begins and ends inside one word still fires a click. That is
-    // a selection, not a tap, and the word card must not cover it.
-    if (window.getSelection()?.isCollapsed === false) return;
-    hold();
-    setWord({ token, rect: anchorOf(element) });
-  };
+  useEffect(() => hold, [hold]);
+
+  const onSelectToken = useCallback(
+    (token: ArticleToken, element: HTMLElement) => {
+      // A drag that begins and ends inside one word still fires a click. That is
+      // a selection, not a tap, and the word card must not cover it.
+      if (window.getSelection()?.isCollapsed === false) return;
+      hold();
+      setWord({ token, rect: anchorOf(element) });
+    },
+    [hold],
+  );
 
   /**
    * Hovering a marked word opens its card; leaving closes it, but not at once.
@@ -174,35 +183,44 @@ export function Reader({
    * the pointer is over neither of them on the way between the two -- closing
    * on the first `mouseleave` would put the card out of reach.
    */
-  const onHoverToken = (token: ArticleToken | null, element: HTMLElement) => {
-    if (token === null) {
+  const onHoverToken = useCallback(
+    (token: ArticleToken | null, element: HTMLElement) => {
+      if (token === null) {
+        hold();
+        closeTimer.current = setTimeout(() => setWord(null), HOVER_GRACE_MS);
+        return;
+      }
+      // An open Q&A card wins over a word card, the same rule a double tap
+      // follows. Mid-drag the pointer also sweeps over words on its way to the end
+      // of a selection, and none of those crossings is a request to explain
+      // anything.
+      if (askingRef.current || dragging.current) return;
       hold();
-      closeTimer.current = setTimeout(() => setWord(null), HOVER_GRACE_MS);
-      return;
-    }
-    // An open Q&A card wins over a word card, the same rule a double tap
-    // follows. Mid-drag the pointer also sweeps over words on its way to the end
-    // of a selection, and none of those crossings is a request to explain
-    // anything.
-    if (asking || dragging.current) return;
-    hold();
-    setWord({ token, rect: anchorOf(element) });
-  };
+      setWord({ token, rect: anchorOf(element) });
+    },
+    [hold],
+  );
 
   // Only tracks whether a mouse button is down, so sweeping across words while
   // dragging out a selection to copy does not pop a card open on each of them.
+  // `pointercancel` (touch scroll takeover) and window `blur` reset it too, or
+  // `dragging` stays true and suppresses hover cards until the next click.
   useEffect(() => {
     const onPointerDown = () => {
       dragging.current = true;
     };
-    const onPointerUp = () => {
+    const onPointerEnd = () => {
       dragging.current = false;
     };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('pointerup', onPointerUp);
+    document.addEventListener('pointerup', onPointerEnd);
+    document.addEventListener('pointercancel', onPointerEnd);
+    window.addEventListener('blur', onPointerEnd);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('pointerup', onPointerUp);
+      document.removeEventListener('pointerup', onPointerEnd);
+      document.removeEventListener('pointercancel', onPointerEnd);
+      window.removeEventListener('blur', onPointerEnd);
     };
   }, []);
 
@@ -313,7 +331,9 @@ export function Reader({
                 key={sentence.id}
                 sentence={sentence}
                 marked={marked}
-                selectedId={word?.token.id ?? null}
+                selectedId={
+                  word?.token.sentenceId === sentence.id ? word.token.id : null
+                }
                 asking={sentence.id === asking?.sentenceId}
                 onSelect={onSelectToken}
                 onHover={onHoverToken}
@@ -352,7 +372,7 @@ export function Reader({
   );
 }
 
-function Sentence({
+const Sentence = memo(function Sentence({
   sentence,
   marked,
   selectedId,
@@ -439,7 +459,7 @@ function Sentence({
       {parts}
     </span>
   );
-}
+});
 
 /**
  * Assigns a sentence's book ruby to the tokens it annotates: `inside` a single

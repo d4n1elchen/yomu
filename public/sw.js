@@ -53,6 +53,33 @@ const SHELL = [
   '/apple-touch-icon.png',
 ];
 
+/**
+ * Stores `/offline` and pre-warms every `/_next/static/…` chunk its HTML names,
+ * so a reader who downloads chapters and goes offline without ever visiting
+ * `/offline` online still has the route's own client bundle cached.
+ */
+async function storeOfflineShell(cache, response) {
+  const html = await response.clone().text();
+  await cache.put('/offline', await storable(response));
+
+  const assets = new Set();
+  for (const match of html.matchAll(/\/_next\/static\/[^"'\s<>\\]+/g)) {
+    assets.add(match[0].replaceAll('&amp;', '&'));
+  }
+
+  await Promise.all(
+    [...assets].map(async (assetPath) => {
+      try {
+        if (await cache.match(assetPath)) return;
+        const asset = await fetch(assetPath);
+        if (asset.ok) await cache.put(assetPath, await storable(asset));
+      } catch {
+        // Best-effort pre-warm; cacheFirst still gets another chance online.
+      }
+    }),
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
@@ -63,7 +90,12 @@ self.addEventListener('install', (event) => {
         SHELL.map(async (path) => {
           try {
             const response = await fetch(new Request(path, { cache: 'reload' }));
-            if (response.ok) await cache.put(path, await storable(response));
+            if (!response.ok) return;
+            if (path === '/offline') {
+              await storeOfflineShell(cache, response);
+            } else {
+              await cache.put(path, await storable(response));
+            }
           } catch {
             // Left out of the cache rather than failing the install.
           }
@@ -92,8 +124,12 @@ async function cacheFirst(request) {
 
   const response = await fetch(request);
   if (response.ok) {
-    const cache = await caches.open(CACHE);
-    await cache.put(request, await storable(response.clone()));
+    try {
+      const cache = await caches.open(CACHE);
+      await cache.put(request, await storable(response.clone()));
+    } catch {
+      // Storage pressure must never fail a live online asset response.
+    }
   }
   return response;
 }
@@ -108,8 +144,12 @@ async function navigate(request, url) {
     // Refresh the offline document whenever we happen to load it online, so a
     // device that goes offline after a deploy still boots the current shell.
     if (url.pathname === '/offline' && response.ok) {
-      const cache = await caches.open(CACHE);
-      await cache.put('/offline', await storable(response.clone()));
+      try {
+        const cache = await caches.open(CACHE);
+        await storeOfflineShell(cache, response.clone());
+      } catch {
+        // Never turn an online page load into an offline fallback on quota errors.
+      }
     }
     return response;
   } catch {

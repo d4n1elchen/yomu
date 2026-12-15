@@ -8,6 +8,26 @@ import {
 import { addName } from '../../lib/names.ts';
 import { setLearning } from '../../lib/vocab.ts';
 
+function isValidGrammarExample(value: unknown): value is GrammarExample {
+  if (typeof value !== 'object' || value === null) return false;
+  const ex = value as Record<string, unknown>;
+  return (
+    typeof ex.pointId === 'string' &&
+    ex.pointId !== '' &&
+    typeof ex.sentenceId === 'string' &&
+    ex.sentenceId !== '' &&
+    typeof ex.sentenceRevision === 'number' &&
+    Number.isInteger(ex.sentenceRevision) &&
+    typeof ex.charStart === 'number' &&
+    Number.isInteger(ex.charStart) &&
+    typeof ex.charEnd === 'number' &&
+    Number.isInteger(ex.charEnd) &&
+    ex.charStart >= 0 &&
+    ex.charEnd >= ex.charStart &&
+    typeof ex.surface === 'string'
+  );
+}
+
 /**
  * Keeps a grammar point from a card, with the sentence it was found in as an
  * example -- or, for a point already kept, adds just the example. One call for
@@ -19,17 +39,23 @@ import { setLearning } from '../../lib/vocab.ts';
 export async function keepGrammar(
   example: GrammarExample,
 ): Promise<{ error: string | null }> {
+  if (!isValidGrammarExample(example)) {
+    return { error: '無法加入文法庫。' };
+  }
   try {
     keepGrammarPoint(example);
     return { error: null };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : '無法加入文法庫。' };
+    if (error instanceof Error && error.message.startsWith('Unknown grammar point')) {
+      return { error: '找不到這個句型。' };
+    }
+    return { error: '無法加入文法庫。' };
   }
 }
 
 /** Takes a point out of the 文法庫, and its example sentences with it. */
 export async function releaseGrammar(pointId: string): Promise<void> {
-  if (!pointId) return;
+  if (typeof pointId !== 'string' || !pointId) return;
   releaseGrammarPoint(pointId);
 }
 
@@ -45,7 +71,9 @@ export async function toggleLearning(
   lexemeId: string,
   learning: boolean,
 ): Promise<void> {
-  if (!lexemeId) return;
+  if (typeof lexemeId !== 'string' || !lexemeId || typeof learning !== 'boolean') {
+    return;
+  }
   setLearning(lexemeId, learning);
 }
 
@@ -59,6 +87,9 @@ export async function confirmName(
   sectionId: string,
   surface: string,
 ): Promise<{ error: string | null }> {
+  if (typeof sectionId !== 'string' || !sectionId || typeof surface !== 'string') {
+    return { error: '無法標為人名。' };
+  }
   try {
     await addName(sectionId, surface);
     return { error: null };
