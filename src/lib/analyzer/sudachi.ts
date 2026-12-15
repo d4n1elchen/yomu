@@ -51,15 +51,17 @@ const state: WorkerState = (globalForSudachi.yomuSudachiWorker ??= {
   pending: new Map(),
 });
 
+const joinRuntimePath = (...parts: string[]): string => parts.join(path.sep);
+
 export function sudachiPythonPath(): string | null {
   const override = process.env.YOMU_SUDACHI_PYTHON;
-  if (override && existsSync(override)) return override;
+  if (override && existsSync(/* turbopackIgnore: true */ override)) return override;
 
   const root = process.cwd();
-  const win = path.join(root, '.venv', 'Scripts', 'python.exe');
-  if (existsSync(win)) return win;
-  const posix = path.join(root, '.venv', 'bin', 'python');
-  if (existsSync(posix)) return posix;
+  const win = joinRuntimePath(root, '.venv', 'Scripts', 'python.exe');
+  if (existsSync(/* turbopackIgnore: true */ win)) return win;
+  const posix = joinRuntimePath(root, '.venv', 'bin', 'python');
+  if (existsSync(/* turbopackIgnore: true */ posix)) return posix;
   return null;
 }
 
@@ -118,7 +120,7 @@ function ensureWorker(): ChildProcessByStdio<Writable, Readable, Readable> {
     );
   }
 
-  const workerScript = path.join(process.cwd(), 'scripts', 'sudachi-worker.py');
+  const workerScript = joinRuntimePath(process.cwd(), 'scripts', 'sudachi-worker.py');
   const proc = spawn(/* turbopackIgnore: true */ py, [workerScript], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
