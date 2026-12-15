@@ -61,10 +61,16 @@ export function createFallbackProvider(
     models: providers.map((p) => p.model),
 
     async *stream(request: LlmRequest): AsyncIterable<string> {
+      const eligible = request.excludeModels?.size
+        ? providers.filter((p) => !request.excludeModels!.has(p.model))
+        : providers;
+      if (eligible.length === 0) {
+        throw new Error('No eligible fallback models left for request.');
+      }
       // A cooling model is skipped only while another is available: when every
       // one has failed recently, trying them all beats failing unasked.
-      const ready = providers.filter((p) => (coolingUntil.get(keyOf(p)) ?? 0) <= now());
-      const order = ready.length > 0 ? ready : providers;
+      const ready = eligible.filter((p) => (coolingUntil.get(keyOf(p)) ?? 0) <= now());
+      const order = ready.length > 0 ? ready : eligible;
 
       let lastError: unknown;
       let lastProse: { model: string; reply: string } | null = null;

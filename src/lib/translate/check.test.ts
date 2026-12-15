@@ -32,6 +32,13 @@ test('English left behind is refused; capitals and transliterations are not', ()
     null,
   );
   assert.equal(
+    glossProblem(
+      '蟲（mushi，一種使用精簡牌組的紙牌遊戲）',
+      'mushi (type of game played with a stripped deck)',
+    ),
+    null,
+  );
+  assert.equal(
     glossProblem('貓（特指家貓，學名 Felis catus）', 'cat (esp. the domestic cat, Felis catus)'),
     null,
   );

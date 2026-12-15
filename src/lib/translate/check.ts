@@ -101,9 +101,11 @@ export function glossProblem(zh: string, en: string): string | null {
   // itself carries as it is: a binomial (Felis catus), a brand (Post-it), or a
   // hyphenated transliteration (mano-vijnana). There is no Chinese for them to be.
   let previous: string | null = null;
+  const leadingLoan = en.match(/^([a-z]{3,})\s+\(/u)?.[1] ?? null;
   for (const word of zh.match(/(?<![A-Za-z])[A-Za-z]+(?:-[A-Za-z]+)*/gu) ?? []) {
     const kept =
       !/[a-z]{3}/u.test(word) ||
+      word === leadingLoan ||
       (/^[A-Z]/u.test(word) && en.includes(word)) ||
       (previous !== null && en.includes(`${previous} ${word}`)) ||
       (word.includes('-') && en.includes(word));

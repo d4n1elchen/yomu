@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { after } from 'next/server';
-import { AnalysisPoller } from '../../components/AnalysisPoller.tsx';
 import { EdrdgNotice } from '../../components/EdrdgNotice.tsx';
 import { TsutsujiNotice } from '../../components/TsutsujiNotice.tsx';
 import { indexedGrammarPoints, keptPoints } from '../../lib/grammar/library.ts';
@@ -9,7 +8,6 @@ import { listDictionary } from '../../lib/dictionary.ts';
 import { listNames } from '../../lib/names.ts';
 import { unconfirmName, updateDictionaryWordStatus } from './actions.ts';
 import { knownCount, learningCount } from '../../lib/vocab.ts';
-import { translationProgress } from '../../lib/translate/translate.ts';
 import { toHiragana } from '../../lib/text/kana.ts';
 import { posLabel } from '../../lib/text/pos.ts';
 
@@ -79,9 +77,6 @@ export default async function DictionaryPage({
   const knownTotal = knownCount();
   const totalGrammarBadge = Math.max(allGrammar.length, keptGrammar.length);
 
-  const glosses = translationProgress();
-  const translating = glosses.total > 0 && glosses.done < glosses.total;
-
   after(ensureDraining);
 
   const href = (next: {
@@ -114,36 +109,6 @@ export default async function DictionaryPage({
           </>
         )}
       </p>
-
-      {translating ? (
-        <>
-          <AnalysisPoller />
-          <p
-            className="gloss-progress"
-            role="progressbar"
-            aria-valuenow={glosses.done}
-            aria-valuemin={0}
-            aria-valuemax={glosses.total}
-            aria-label="中文語義翻譯進度"
-          >
-            <span>中文語義翻譯中</span>
-            <span className="analysing-bar">
-              <span
-                className="analysing-fill"
-                style={{
-                  ['--progress' as string]: glosses.done / glosses.total,
-                }}
-              />
-            </span>
-            <span className="pct">
-              {Math.floor((glosses.done / glosses.total) * 100)}%
-            </span>
-            <span>
-              尚有 {glosses.total - glosses.done} 個詞條待翻譯，完成前先顯示英文。
-            </span>
-          </p>
-        </>
-      ) : null}
 
       <form action="/dictionary" className="filter-form">
         {pos && !showGrammar ? <input type="hidden" name="pos" value={pos} /> : null}

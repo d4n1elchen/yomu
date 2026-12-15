@@ -48,7 +48,9 @@ export function describeCause(error: unknown): string {
  * first word at 0.9 s, done in 3.9 s, no reasoning in the text.
  */
 export function thinkSetting(model: string): false | 'low' {
-  return model.endsWith(':cloud') ? 'low' : false;
+  return model.endsWith(':cloud') || /^gpt-oss(?::|$)/i.test(model)
+    ? 'low'
+    : false;
 }
 
 export function createOllamaProvider(options: {

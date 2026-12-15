@@ -37,9 +37,20 @@ function recordRejection(providerId: string, model: string, entryId: string): vo
   set.add(entryId);
 }
 
+function rejectedModelsFor(llm: LlmProvider, entryId: string): Set<string> {
+  const candidates = llm.models ?? [llm.model];
+  const rejected = new Set<string>();
+  for (const model of candidates) {
+    if (rejectedByProvider.get(rejectionKey(llm.id, model))?.has(entryId)) {
+      rejected.add(model);
+    }
+  }
+  return rejected;
+}
+
 function isEntryRejected(llm: LlmProvider, entryId: string): boolean {
   const candidates = llm.models ?? [llm.model];
-  return candidates.some(
+  return candidates.every(
     (model) => rejectedByProvider.get(rejectionKey(llm.id, model))?.has(entryId) ?? false,
   );
 }
@@ -158,6 +169,7 @@ function pendingEntries(
 async function translateEntry(
   provider: LlmProvider,
   entry: PendingEntry,
+  excludeModels?: ReadonlySet<string>,
 ): Promise<{ zh: string[] | null } | 'abandoned'> {
   const messages = buildTranslationMessages(entry);
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -168,6 +180,7 @@ async function translateEntry(
           temperature: 0,
           format: TRANSLATION_FORMAT,
           signal,
+          excludeModels,
         }),
       ),
     );
@@ -227,29 +240,37 @@ export async function translatePending(
 
   let translated = 0;
   for (const entry of pending) {
-    // Do not open a new entry while a reader is waiting; the one already in
-    // flight is abandoned by `runAbortable` rather than waited out.
-    await yieldToInteractive();
+    while (!isEntryRejected(llm, entry.entryId)) {
+      // Do not open a new entry while a reader is waiting; the one already in
+      // flight is abandoned by `runAbortable` rather than waited out.
+      await yieldToInteractive();
 
-    let outcome: Awaited<ReturnType<typeof translateEntry>>;
-    try {
-      outcome = await translateEntry(llm, entry);
-    } catch {
-      // Host unreachable: leave the remainder for the next drain.
-      return { reached: false, translated, exhausted: false };
-    }
+      const excluded = rejectedModelsFor(llm, entry.entryId);
+      let outcome: Awaited<ReturnType<typeof translateEntry>>;
+      try {
+        outcome = await translateEntry(
+          llm,
+          entry,
+          excluded.size > 0 ? excluded : undefined,
+        );
+      } catch {
+        // Host unreachable: leave the remainder for the next drain.
+        return { reached: false, translated, exhausted: false };
+      }
 
-    // Abandoned is not failure -- the entry is exactly as it was, and the queue
-    // is `glossZh is null`, so it comes back on its own.
-    if (outcome === 'abandoned') {
-      return { reached: true, translated, exhausted: false };
+      // Abandoned is not failure -- the entry is exactly as it was, and the queue
+      // is `glossZh is null`, so it comes back on its own.
+      if (outcome === 'abandoned') {
+        return { reached: true, translated, exhausted: false };
+      }
+      if (!outcome.zh) {
+        recordRejection(llm.id, llm.model, entry.entryId);
+        continue;
+      }
+      writeTranslations(entry.senseIds, outcome.zh, llm.model);
+      translated += 1;
+      break;
     }
-    if (!outcome.zh) {
-      recordRejection(llm.id, llm.model, entry.entryId);
-      continue;
-    }
-    writeTranslations(entry.senseIds, outcome.zh, llm.model);
-    translated += 1;
   }
 
   // A short batch means the queue ran dry rather than the limit being hit.
@@ -267,11 +288,27 @@ export function pendingTranslationCount(): number {
   );
 }
 
+/** How many linked entries still have an untranslated sense and have not been
+ *  rejected by every configured model in this process. */
+export function activePendingTranslationCount(provider?: LlmProvider): number {
+  const llm = provider ?? getLlmProvider();
+  return db
+    .selectDistinct({ entryId: lexemes.dictEntryId })
+    .from(lexemes)
+    .where(and(isNotNull(lexemes.dictEntryId), hasUntranslatedSense))
+    .all()
+    .filter((row): row is { entryId: string } =>
+      row.entryId !== null && !isEntryRejected(llm, row.entryId),
+    ).length;
+}
+
 export interface TranslationProgress {
   /** Entries whose every sense now carries Chinese. */
   done: number;
   /** Entries the vocabulary points at, translated or not. */
   total: number;
+  /** Untranslated entries still eligible to run (excludes entries rejected by all models). */
+  activePending: number;
 }
 
 /**
@@ -284,7 +321,7 @@ export interface TranslationProgress {
  * half-translated entry is not finished, and reporting it as such would let the
  * figure sit at 100% while cards still show English.
  */
-export function translationProgress(): TranslationProgress {
+export function translationProgress(provider?: LlmProvider): TranslationProgress {
   const total =
     db
       .select({ n: sql<number>`count(distinct ${lexemes.dictEntryId})` })
@@ -292,7 +329,11 @@ export function translationProgress(): TranslationProgress {
       .where(and(isNotNull(lexemes.dictEntryId), hasAnySense))
       .get()?.n ?? 0;
 
-  return { done: total - pendingTranslationCount(), total };
+  return {
+    done: total - pendingTranslationCount(),
+    total,
+    activePending: activePendingTranslationCount(provider),
+  };
 }
 
 /**

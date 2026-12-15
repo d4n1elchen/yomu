@@ -15,6 +15,11 @@ export interface LlmRequest {
    */
   format?: unknown;
   signal?: AbortSignal;
+  /**
+   * Models to skip on this call (e.g. when a primary model's output failed a
+   * caller's domain validation and the next fallback model should try).
+   */
+  excludeModels?: ReadonlySet<string>;
 }
 
 /**
