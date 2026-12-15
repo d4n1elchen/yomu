@@ -10,6 +10,10 @@ import { usePathname } from 'next/navigation';
 export function SiteHeader() {
   const pathname = usePathname() ?? '/';
 
+  // The login page is the way in, not a place inside the app: every link here
+  // would bounce straight back to it, and the warm card wants the room.
+  if (pathname === '/login') return null;
+
   // Reading an article is being in the Library, as far as orientation goes.
   const inLibrary =
     pathname === '/' ||

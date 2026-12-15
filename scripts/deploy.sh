@@ -121,6 +121,13 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=$REPO
 Environment=NODE_ENV=production
+# The login gate. APP_AUTH=1 means this unit is serving other people, so a
+# missing or malformed credential file is refused (503) instead of silently
+# letting everyone in; APP_AUTH_STATE is the credential file, which
+# `hermes-auth set yomu` writes. Read by src/proxy.ts on every request, so a
+# password change needs no restart.
+Environment=APP_AUTH=1
+Environment=APP_AUTH_STATE=%h/.config/hermes-auth/yomu.json
 # Quoted because systemd splits a command line on whitespace, and a Node
 # installed under a path with a space in it would otherwise be read as two
 # arguments and fail to start. WorkingDirectory above is deliberately *not*
@@ -246,17 +253,19 @@ if command -v loginctl >/dev/null; then
 fi
 
 # --- verify ----------------------------------------------------------------
-# Reporting "started" is not the same as reporting "serving". The Library is the
-# page to ask for: it renders from the database, so a 200 means the native
-# binding loaded and the schema is there.
+# Reporting "started" is not the same as reporting "serving". It asks
+# `/healthz`: that one is behind no login (the gate lets it through), and it
+# runs a query against the SQLite file, so a 200 means the native binding
+# loaded and the schema is there. `/library` used to answer this, but with the
+# login gate on it redirects, and without a credential file it is a 503.
 
 say "等待服務回應"
 PROBE_HOST="$HOST"
 [ "$PROBE_HOST" = "0.0.0.0" ] && PROBE_HOST="127.0.0.1"
 
 for _ in $(seq 1 30); do
-  if curl -fsS -o /dev/null -m 2 "http://$PROBE_HOST:$PORT/library" 2>/dev/null; then
-    say "已上線：http://$PROBE_HOST:$PORT/library"
+  if curl -fsS -o /dev/null -m 2 "http://$PROBE_HOST:$PORT/healthz" 2>/dev/null; then
+    say "已上線（健康檢查通過）：http://$PROBE_HOST:$PORT/login"
     systemctl --user --no-pager --lines=0 status "$SERVICE" || true
     echo
     echo "紀錄：  journalctl --user -u $SERVICE -f"

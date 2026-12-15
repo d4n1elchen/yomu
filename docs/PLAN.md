@@ -1005,6 +1005,28 @@ About 1.4 cards per sentence; one in six offers nothing.
 - **Grammar is online-only**, like Q&A: a downloaded chapter has no model and
   its panel shows no bubble.
 
+## Login gate — built
+
+`src/proxy.ts` (Next 16's Node-runtime replacement for `middleware.ts`),
+`src/lib/auth.ts`, `/login` and `/healthz`. Matches the host's shared
+`hermes-auth` convention: credentials in `~/.config/hermes-auth/yomu.json`
+(`APP_AUTH_STATE`, PBKDF2-HMAC-SHA256, re-read per request so password changes
+need no restart) and a 30-day HMAC-signed `yomu_session` cookie.
+
+- **Fail closed when serving (`APP_AUTH=1`).** `scripts/deploy.sh` sets
+  `APP_AUTH=1` in the systemd unit, so a missing or unreadable credential file
+  returns 503 rather than letting visitors through. Without `APP_AUTH` and
+  without a credential file (local development), requests pass straight
+  through.
+- **Public paths stay public for PWA and offline.** `/login`, `/logout`,
+  `/healthz`, `/offline`, the web manifest, `sw.js`, icons and `/_next/*` bypass
+  the gate so home-screen installation, offline fallback and deploy health
+  checks (`/healthz`, which probes SQLite) work without a session cookie.
+- **302 on login failure, not `NextResponse.rewrite()`.** Next 16's proxy
+  rewrite loops back over HTTP and hung the socket (500); redirecting to
+  `/login?error=bad|rate` keeps the URL free of reflected text while rendering
+  the same page cleanly.
+
 ## Deferred
 
 **Also deferred:** JMnedict, URL import, transcription. File import is built for

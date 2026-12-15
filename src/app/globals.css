@@ -2399,3 +2399,97 @@ button.link.danger {
   font-weight: 600;
   color: var(--accent);
 }
+
+/* --- 登入 --- */
+
+/*
+ * 登入頁是一張置中的卡片。標頭在這個路徑上不渲染（見 SiteHeader），所以
+ * 高度是整個視窗，而不是標頭底下的剩餘空間。紙本淺色系、沒有深色模式，
+ * 和其餘頁面同一組自訂屬性。
+ */
+main.login {
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  padding: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 22rem;
+  padding: 1.6rem 1.5rem 1.7rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow:
+    0 1px 2px rgba(34, 32, 28, 0.05),
+    0 8px 24px rgba(34, 32, 28, 0.06);
+}
+
+.login-kicker {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.05rem;
+  color: var(--accent);
+}
+
+.login-card h1 {
+  font-size: 1.35rem;
+  margin: 0.35rem 0 0.2rem;
+}
+
+.login-sub {
+  margin: 0 0 1.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.login-card label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0.9rem 0 0.3rem;
+}
+
+/* The account and password fields carry no `type` attribute of their own, so
+   the global `input[type='text']` rule never reaches them -- the whole look
+   lives here. */
+.login-card input {
+  width: 100%;
+  min-height: 2.6rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.login-card input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.login-card button {
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 1.3rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+/* The same red the Review card uses for a wrong answer. */
+.login-error {
+  margin: 0.9rem 0 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #b3261e;
+  border-radius: 8px;
+  background: #fbeeed;
+  color: #b3261e;
+  font-size: 0.85rem;
+}
+

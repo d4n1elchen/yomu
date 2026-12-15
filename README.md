@@ -139,6 +139,13 @@ when the unit is generated. Setting them on the command line works for a one-off
 and is deliberately not persistent: the unit is rewritten from scratch on every
 deploy, so a port passed that way reverts on the next plain `npm run deploy`.
 
+The generated unit also turns on the login gate (`APP_AUTH=1`), reading
+credentials from `~/.config/hermes-auth/yomu.json` (`APP_AUTH_STATE`). When
+`APP_AUTH=1` is set, a missing or malformed credential file fails closed with
+503 rather than opening the app; in local development without `APP_AUTH` and
+without a credential file, the gate stays out of the way. `GET /healthz` is
+public and checks SQLite readiness alongside the auth state.
+
 ## On a phone
 
 The app is installable to a home screen: it ships a manifest and icons, opens
